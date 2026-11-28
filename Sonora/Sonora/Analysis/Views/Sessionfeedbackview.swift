@@ -74,6 +74,7 @@ struct SessionFeedbackView: View {
     var transcript: Transcript = Transcript(words: [])
     var report: AnalysisReport = SpeechReportBuilder().buildReport(from: Transcript(words: []))
     var videoURL: URL? = nil
+    var overallHistory: [Double] = []     // real overall-score trend for the transcript screen
     var onReviewMoment: () -> Void = {}
     @State private var showTranscript = false
     var body: some View {
@@ -107,7 +108,8 @@ struct SessionFeedbackView: View {
                     .ignoresSafeArea(edges: .bottom)
                 )
         } .navigationDestination(isPresented: $showTranscript) {
-            SessionTranscriptView(transcript: transcript, report: report, videoURL: videoURL)
+            SessionTranscriptView(transcript: transcript, report: report, videoURL: videoURL,
+                                  recentScores: overallHistory)
         }
     }
 
@@ -220,7 +222,8 @@ struct SessionFeedbackView: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Theme.textSecondary)
 
-            Sparkline(values: feedback.recentScores, changeLabel: "+\(feedback.progressChange)%")
+            Sparkline(values: feedback.recentScores,
+                      changeLabel: "\(feedback.progressChange >= 0 ? "+" : "")\(feedback.progressChange)%")
                 .frame(height: 64)
         }
         .padding(20)
