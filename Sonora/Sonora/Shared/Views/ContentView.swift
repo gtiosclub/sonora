@@ -64,7 +64,8 @@ struct ContentView: View {
 
                 NavigationLink(destination: SessionReviewView(
                     videoURL: Bundle.main.url(forResource: "sample_presentation", withExtension: "mov"),
-                    savedTranscript: Self.savedDemoTranscript
+                    savedTranscript: Self.savedDemoTranscript,
+                    userID: auth.userID
                 )) {
                     Text("Go to Analysis Feedback View")
                 }

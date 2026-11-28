@@ -36,7 +36,8 @@ final class SpeakingProgressViewModel: ObservableObject {
     let subtitle = "Your growth, session by session"
 
     let heatMapViewModel: HeatMapViewModel
-    private let sessionScores: [SessionSkillScore]
+    private var sessionScores: [SessionSkillScore]
+    private let userId: String?
 
     /// Index of the tapped heatmap column (nil = nothing selected).
     @Published var selectedSession: Int?
@@ -44,16 +45,30 @@ final class SpeakingProgressViewModel: ObservableObject {
     /// Row order in the new design (the heatmap data itself keeps its own order).
     static let displayOrder = ["Clarity", "Content", "Engagement", "Confidence"]
 
-    init(sessionScores: [SessionSkillScore]? = nil) {
-        // nil -> sample data (swap for real data once Firebase is connected)
-        let scores = sessionScores ?? exampleSessionScores
+    init(sessionScores: [SessionSkillScore]? = nil, userId: String? = nil) {
+        self.userId = userId
+        let scores = sessionScores ?? (userId == nil ? exampleSessionScores : [])
         self.sessionScores = scores
-        // Plum gradient from the new design (light lavender -> deep plum #504E76)
         self.heatMapViewModel = HeatMapViewModel(
             sessionScores: scores,
             lowestColor: RGBColor(red: 0.89, green: 0.89, blue: 0.96),
             highestColor: RGBColor(red: 80 / 255, green: 78 / 255, blue: 118 / 255)
         )
+    }
+
+    func load() async {
+        guard let userId else { return }
+        guard ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] != "1" else { return }
+        do {
+            let fetched = try await SessionScoreHistoryStore().history(forUserID: userId)
+            if !fetched.isEmpty {
+                sessionScores = fetched
+                heatMapViewModel.sessionScores = fetched
+                objectWillChange.send()
+            }
+        } catch {
+            print("Failed to load session scores: \(error)")
+        }
     }
 
     var hasSessions: Bool { !sessionScores.isEmpty }

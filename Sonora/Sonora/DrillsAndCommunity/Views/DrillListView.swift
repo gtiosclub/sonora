@@ -121,6 +121,9 @@ struct DrillListView: View {
     @State private var drill: DrillPrompt?
     @State private var isGenerating = false
     @State private var showDrill = false
+    @State private var selectedStarterId: String?
+    /// Set when the open drill is a starter drill rather than a generated one.
+    @State private var activeStarter: StarterDrill?
 
     /// Loads the signed-in user's real sessions from Firestore. Pass
     /// `previewSessions` (e.g. `mode.sampleSessions`) to skip loading, for previews.
@@ -129,6 +132,7 @@ struct DrillListView: View {
         _sessions = State(initialValue: previewSessions ?? [])
         _loadState = State(initialValue: previewSessions == nil ? .loading : .loaded)
         _selectedSessionId = State(initialValue: previewSessions?.first?.id)
+        _selectedStarterId = State(initialValue: mode.starterDrills.first?.id)
     }
 
     private func loadSessions() async {
@@ -154,6 +158,15 @@ struct DrillListView: View {
         sessions.first { $0.id == selectedSessionId }
     }
 
+    /// No sessions in this mode yet, so offer starter drills instead.
+    private var showsStarters: Bool {
+        loadState == .loaded && sessions.isEmpty
+    }
+
+    private var selectedStarter: StarterDrill? {
+        mode.starterDrills.first { $0.id == selectedStarterId }
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
@@ -170,7 +183,14 @@ struct DrillListView: View {
                     sessionList
                 }
 
-                if !sessions.isEmpty {
+                if showsStarters {
+                    VStack(alignment: .leading, spacing: 12) {
+                        DrillSectionHeader("Starter drills")
+                        starterList
+                    }
+                }
+
+                if !sessions.isEmpty || showsStarters {
                     VStack(alignment: .leading, spacing: 12) {
                         DrillSectionHeader("Respond with")
                         ResponseModePicker(selection: $responseMode)
@@ -180,9 +200,15 @@ struct DrillListView: View {
                     }
 
                     Button {
-                        Task { await getDrill() }
+                        if showsStarters {
+                            startStarterDrill()
+                        } else {
+                            Task { await getDrill() }
+                        }
                     } label: {
-                        if isGenerating {
+                        if showsStarters {
+                            Label("Start drill", systemImage: "play.fill")
+                        } else if isGenerating {
                             HStack(spacing: 8) {
                                 ProgressView().tint(.white)
                                 Text("Writing your drill…")
@@ -192,7 +218,7 @@ struct DrillListView: View {
                         }
                     }
                     .buttonStyle(DrillPrimaryButtonStyle())
-                    .disabled(selectedSession == nil || isGenerating)
+                    .disabled(showsStarters ? selectedStarter == nil : (selectedSession == nil || isGenerating))
                     .padding(.top, 4)
                 }
             }
@@ -207,7 +233,15 @@ struct DrillListView: View {
             await loadSessions()
         }
         .navigationDestination(isPresented: $showDrill) {
-            if let selectedSession, let drill {
+            if let activeStarter {
+                DrillDetailView(
+                    prompt: activeStarter.prompt,
+                    starterMode: mode,
+                    responseMode: responseMode,
+                    drill: activeStarter.drill,
+                    drillText: activeStarter.coachNote
+                )
+            } else if let selectedSession, let drill {
                 DrillDetailView(
                     session: selectedSession,
                     responseMode: responseMode,
@@ -247,7 +281,7 @@ struct DrillListView: View {
                     Text("No \(mode.title.lowercased())s yet")
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(HomeColor.purple)
-                    Text("Complete \(mode.nameWithArticle) to get drills. They use your session's feedback once it's analyzed.")
+                    Text("Start with a starter drill below. After you complete \(mode.nameWithArticle), drills will target its weakest skill.")
                         .font(.caption)
                         .foregroundStyle(HomeColor.inactive)
                         .fixedSize(horizontal: false, vertical: true)
@@ -268,8 +302,28 @@ struct DrillListView: View {
         }
     }
 
+    private var starterList: some View {
+        VStack(spacing: 10) {
+            ForEach(mode.starterDrills) { starter in
+                Button {
+                    selectedStarterId = starter.id
+                } label: {
+                    StarterDrillRow(starter: starter, isSelected: starter.id == selectedStarterId)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func startStarterDrill() {
+        guard let selectedStarter else { return }
+        activeStarter = selectedStarter
+        showDrill = true
+    }
+
     private func getDrill() async {
         guard let selectedSession else { return }
+        activeStarter = nil
         isGenerating = true
         defer { isGenerating = false }
 
@@ -279,6 +333,13 @@ struct DrillListView: View {
 }
 
 // Previews use the sample sessions so the screen can be designed without Firestore.
+#Preview("New user (starter drills)") {
+    NavigationStack {
+        DrillListView(mode: .interview, previewSessions: [])
+    }
+    .environment(AuthManager())
+}
+
 #Preview("Debate") {
     NavigationStack {
         DrillListView(mode: .debate, previewSessions: Session.Mode.debate.sampleSessions)

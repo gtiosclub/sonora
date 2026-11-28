@@ -19,9 +19,7 @@ struct AchievementDefinition: Identifiable, Codable, Equatable {
 
     enum Category: String, Codable, CaseIterable {
         case sessions
-        case xp
         case drills
         case weeklyWins
-        case streak
     }
 }

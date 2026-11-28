@@ -17,10 +17,8 @@ struct FoundUser: Identifiable, Equatable {
 /// Finds users by username, phone number, or ID.
 final class UserSearchService {
 
-    // ⚠️ Check these against Firestore Database -> Data in the Firebase Console.
-    // You have both "Users" and "users" collections, so look at which one holds
-    // real accounts with a username and phone number, and match it exactly.
-    // FirestoreProfileRepository uses the same collection name; keep them in sync.
+    // Accounts and profiles both live in Users/{uid} (AuthManager, FirestoreProfileRepository,
+    // OnboardingService). The old lowercase "users" collection is only read to migrate profiles.
     private static let collectionName = "Users"
     private static let usernameField  = "username"
     private static let emailField     = "email"

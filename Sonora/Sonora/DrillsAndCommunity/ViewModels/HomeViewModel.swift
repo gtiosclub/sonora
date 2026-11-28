@@ -23,12 +23,20 @@ final class HomeViewModel {
         (self.progress, self.skillProfile, self.recentSession) = await (progress, skillProfile, recentSession)
     }
 
+    private var allSkills: [(name: String, score: Int)] {
+        guard let p = skillProfile else { return [] }
+        return [("Content", p.content.score), ("Clarity", p.clarity.score),
+                ("Confidence", p.confidence.score), ("Engagement", p.engaging.score)]
+    }
+
+    /// The highest-scoring skill, for the lead progress card
+    var strongestSkill: (name: String, score: Int)? {
+        allSkills.max(by: { $0.1 < $1.1 })
+    }
+
     /// The two lowest-scoring skills, for the "Skills" card
     var weakestSkills: [(name: String, score: Int)] {
-        guard let p = skillProfile else { return [] }
-        let skills = [("Content", p.content.score), ("Clarity", p.clarity.score),
-                      ("Confidence", p.confidence.score), ("Engagement", p.engaging.score)]
-        return Array(skills.sorted { $0.1 < $1.1 }.prefix(2))
+        Array(allSkills.sorted { $0.1 < $1.1 }.prefix(2))
     }
 
     /// The user's latest completed session

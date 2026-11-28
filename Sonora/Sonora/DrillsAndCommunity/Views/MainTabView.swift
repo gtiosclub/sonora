@@ -16,14 +16,30 @@ struct MainTabView: View {
     @State private var friendshipService = MockFriendshipService()
 
     enum Tab: String, CaseIterable {
-        case home = "Home", practice = "Practice", progress = "Progress", profile = "Profile"
+        case home = "Home", practice = "Practice", community = "Community", profile = "Profile"
 
-        var icon: String {
+        /// Home and Profile use SF Symbols. Practice and Community use custom
+        /// vector icons in Assets.xcassets (TabPractice, TabCommunity, TabCommunityFill)
+        /// to match the design; SF Symbols has no equivalents.
+        @ViewBuilder
+        func iconImage(selected: Bool) -> some View {
             switch self {
-            case .home: return "house"
-            case .practice: return "scope"
-            case .progress: return "chart.bar"
-            case .profile: return "person"
+            case .home:
+                Image(systemName: selected ? "house.fill" : "house")
+                    .font(.system(size: 24, weight: selected ? .semibold : .regular))
+            case .practice:
+                Image("TabPractice")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 26, height: 26)
+            case .community:
+                Image(selected ? "TabCommunityFill" : "TabCommunity")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 26, height: 26)
+            case .profile:
+                Image(systemName: selected ? "person.fill" : "person")
+                    .font(.system(size: 24, weight: selected ? .semibold : .regular))
             }
         }
     }
@@ -47,12 +63,19 @@ struct MainTabView: View {
             case .home:
                 NavigationStack { HomeView() }
             case .practice:
-                ContentView() // existing practice + test links screen
-            case .progress:
-                NavigationStack { SpeakingProgressView(viewModel: SpeakingProgressViewModel()) }
+                NavigationStack { QuickStartView() }
+            case .community:
+                // Placeholder: the Community screen is being built separately.
+                Text("Community is coming soon")
+                    .font(.subheadline)
+                    .foregroundStyle(HomeColor.inactive)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .profile:
                 NavigationStack {
-                    ProfileView(viewModel: ProfileViewModel(profile: exampleUserProfile, streak: auth.currentUser?.streak ?? 0),
+                    ProfileView(viewModel: ProfileViewModel(
+                                    profile: initialProfile,
+                                    streak: auth.currentUser?.streak ?? 0,
+                                    repository: FirestoreProfileRepository()),
                                 friendshipService: friendshipService)
                 }
             }
@@ -60,25 +83,44 @@ struct MainTabView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    private var initialProfile: UserProfile {
+        guard let user = auth.currentUser else { return exampleUserProfile }
+        return UserProfile(
+            id: user.userId, fullName: "", username: user.username,
+            email: user.email, phoneNumber: "", bio: "",
+            totalSessions: 0, totalSpeakingSeconds: 0,
+            masteredTopics: [], challengingTopics: [], modes: [])
+    }
+
+    /// White pill bar: the selected tab is olive (filled icon), the rest purple.
     private var tabBar: some View {
         HStack {
             ForEach(Tab.allCases, id: \.self) { item in
+                let isSelected = tab == item
                 Button { tab = item } label: {
                     VStack(spacing: 6) {
-                        Image(systemName: item.icon)
-                            .font(.title2)
-                            .frame(height: 28)
+                        item.iconImage(selected: isSelected)
+                            .frame(height: 30)
                         Text(item.rawValue)
-                            .font(.caption)
+                            .font(.system(size: 14))
                     }
-                    .foregroundStyle(tab == item ? HomeColor.olive : HomeColor.inactive)
+                    .foregroundStyle(isSelected ? HomeColor.olive : HomeColor.purple)
                     .frame(maxWidth: .infinity)
                 }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
-        .padding(.vertical, 12)
-        .background(Color(hex: 0xF4F2EC), in: RoundedRectangle(cornerRadius: 28))
-        .overlay(RoundedRectangle(cornerRadius: 28).stroke(HomeColor.border.opacity(0.6)))
+        .padding(.vertical, 14)
+        .background(.white, in: RoundedRectangle(cornerRadius: 32))
+        .overlay(RoundedRectangle(cornerRadius: 32).stroke(HomeColor.border.opacity(0.5)))
         .padding(.horizontal, 14)
     }
+}
+
+#Preview {
+    NavigationStack {
+        MainTabView()
+    }
+    .environment(AuthManager())
 }

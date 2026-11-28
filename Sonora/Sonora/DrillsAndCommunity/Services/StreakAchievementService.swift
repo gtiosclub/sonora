@@ -7,6 +7,14 @@
 
 import FirebaseFirestore
 
+struct StreakBadge {
+    let id: String
+    let name: String
+    let emoji: String
+    let artworkName: String
+    let target: Int
+}
+
 enum StreakAchievementService {
     /// Streak tiers every 5 days: 5, 10, 15, ...
     static let streakTierSize = 5
@@ -15,26 +23,24 @@ enum StreakAchievementService {
     private static func streakBadgeRef(userId: String) -> DocumentReference {
         Firestore.firestore()
             .collection("Users").document(userId)
-            .collection("EarnedAchievements").document(AchievementDefinition.Category.streak.rawValue)
+            .collection("EarnedAchievements").document("streak")
     }
 
     /// The badge for the highest tier this streak has reached, or nil under 5 days
-    static func streakAchievement(for streak: Int) -> AchievementDefinition? {
+    static func streakAchievement(for streak: Int) -> StreakBadge? {
         let tier = streak / streakTierSize * streakTierSize
         guard tier > 0 else { return nil }
-        return AchievementDefinition(
+        return StreakBadge(
             id: "streak-\(tier)",
             name: "\(tier)-day streak",
-            description: "Practice \(tier) days in a row",
             emoji: "🔥",
             artworkName: "🔥",
-            category: .streak,
             target: tier
         )
     }
 
     /// The definition for a saved streak badge ("streak-10" -> 10-day streak)
-    static func streakAchievement(for earned: EarnedAchievement) -> AchievementDefinition? {
+    static func streakAchievement(for earned: EarnedAchievement) -> StreakBadge? {
         Int(earned.achievementId.replacingOccurrences(of: "streak-", with: "")).flatMap(streakAchievement(for:))
     }
 

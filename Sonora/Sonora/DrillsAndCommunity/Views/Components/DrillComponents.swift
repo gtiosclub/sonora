@@ -40,6 +40,37 @@ struct SessionRow: View {
     }
 }
 
+// MARK: - Starter drill row
+
+/// A starter drill offered before the user has any sessions in a mode.
+struct StarterDrillRow: View {
+    let starter: StarterDrill
+    let isSelected: Bool
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: isSelected ? "checkmark" : starter.drill.icon)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(isSelected ? .white : HomeColor.purple)
+                .frame(width: 38, height: 38)
+                .background(isSelected ? HomeColor.purple : Color(hex: 0xEDEBF8), in: Circle())
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(starter.drill.title)
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(HomeColor.purple)
+                Text(starter.prompt)
+                    .font(.caption)
+                    .foregroundStyle(HomeColor.inactive)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .drillCard(selected: isSelected)
+    }
+}
+
 // MARK: - Response mode picker
 
 struct ResponseModePicker: View {

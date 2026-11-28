@@ -18,12 +18,14 @@ enum HomeColor {
     static let border = Color(hex: 0xC9C9D3)
     static let track = Color(hex: 0xE8E8E8)
     static let inactive = Color(hex: 0x8E8FA3)
+    static let orange = Color(hex: 0xE2703A)
 }
 
 struct HomeView: View {
     @Environment(AuthManager.self) private var auth
     @State private var viewModel = HomeViewModel()
     @State private var showPairing = false
+    @State private var showDeveloperTools = false
 
     var body: some View {
         ScrollView {
@@ -34,6 +36,16 @@ struct HomeView: View {
                 section("Quick start") { quickStart }
                 section("Recent session") { recentSession }
                 section("Your progress") { progressCards }
+
+                // ContentView: test screens and Sign out.
+                Button {
+                    showDeveloperTools = true
+                } label: {
+                    Label("Developer tools", systemImage: "wrench.and.screwdriver")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(HomeColor.inactive)
+                }
+                .frame(maxWidth: .infinity)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
@@ -44,6 +56,7 @@ struct HomeView: View {
             if let userId = auth.userID { await viewModel.load(userId: userId) }
         }
         .fullScreenCover(isPresented: $showPairing) { PairingSetupView() }
+        .sheet(isPresented: $showDeveloperTools) { ContentView() }
     }
 
     // MARK: Header
@@ -77,11 +90,9 @@ struct HomeView: View {
     }
 
     private var statPills: some View {
-        let confidence = viewModel.skillProfile.map { "\($0.confidence.score)" } ?? "–"
-        return ScrollView(.horizontal, showsIndicators: false) {
+        ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 pill("🔥 \(auth.currentUser?.streak ?? 0) day streak", HomeColor.yellow)
-                pill("🌿 \(confidence) confidence", HomeColor.olive)
                 pill("⚡ \(viewModel.progress?.completedSessions ?? 0) sessions", HomeColor.lavender)
             }
         }
@@ -149,7 +160,7 @@ struct HomeView: View {
                 quickStartCard("Live Pairing", icon: "person.2", tint: Color(hex: 0x5B5FC0), fill: Color(hex: 0xEEF2FC))
             }
             NavigationLink {
-                SpeakingProgressView(viewModel: SpeakingProgressViewModel())
+                SpeakingProgressView(viewModel: SpeakingProgressViewModel(userId: auth.userID))
             } label: {
                 quickStartCard("Deltas", icon: "chart.bar.fill", tint: Color(hex: 0x9A6BCB), fill: Color(hex: 0xF2EDF8))
             }
@@ -205,15 +216,16 @@ struct HomeView: View {
     // MARK: Progress
 
     private var progressCards: some View {
-        HStack(alignment: .top, spacing: 14) {
+        let best = viewModel.strongestSkill
+        return HStack(alignment: .top, spacing: 14) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Confidence")
+                Text(best?.name ?? "Top Skill")
                     .font(.system(size: 14))
                     .foregroundStyle(HomeColor.purple)
-                Text(viewModel.skillProfile.map { "\($0.confidence.score)" } ?? "–")
+                Text(best.map { "\($0.score)" } ?? "–")
                     .font(.system(size: 24, weight: .bold))
                     .foregroundStyle(HomeColor.text)
-                HomeProgressBar(score: viewModel.skillProfile?.confidence.score ?? 0, color: HomeColor.olive)
+                HomeProgressBar(score: best?.score ?? 0, color: HomeColor.olive)
             }
             .homeCard()
 
@@ -288,3 +300,11 @@ private extension Session {
         .joined(separator: " · ")
     }
 }
+
+#Preview {
+    NavigationStack {
+        HomeView()
+    }
+    .environment(AuthManager())
+}
+

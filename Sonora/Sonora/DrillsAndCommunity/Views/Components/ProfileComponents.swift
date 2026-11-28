@@ -121,19 +121,48 @@ extension ScreenHeader where Trailing == EmptyView {
     }
 }
 
+// MARK: - Profile Photo Store
+
+enum ProfilePhotoStore {
+    private static func fileURL(for userId: String) -> URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("profile_\(userId).jpg")
+    }
+
+    static func save(_ image: UIImage, for userId: String) {
+        guard let data = image.jpegData(compressionQuality: 0.8) else { return }
+        try? data.write(to: fileURL(for: userId))
+    }
+
+    static func load(for userId: String) -> UIImage? {
+        guard let data = try? Data(contentsOf: fileURL(for: userId)) else { return nil }
+        return UIImage(data: data)
+    }
+}
+
 // MARK: - Avatar
 struct ProfileAvatar: View {
     let initials: String
     var size: CGFloat = 160
+    var photo: UIImage? = nil
 
     var body: some View {
-        ZStack {
-            Circle().fill(Color.profilePeach)
-            Text(initials)
-                .font(.system(size: size * 0.32, weight: .bold, design: .rounded))
-                .foregroundStyle(.white)
+        Group {
+            if let photo {
+                Image(uiImage: photo)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                ZStack {
+                    Circle().fill(Color.profilePeach)
+                    Text(initials)
+                        .font(.system(size: size * 0.32, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white)
+                }
+            }
         }
         .frame(width: size, height: size)
+        .clipShape(Circle())
         .accessibilityHidden(true)
     }
 }

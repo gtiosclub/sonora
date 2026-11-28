@@ -25,7 +25,8 @@ struct ProfileDisplayData: Equatable {
     var drills: String
     var sessions: String
     var friends: String
-    var speakingTime: String
+    var level: String
+    var xpProgress: String
     var streak: String
     var bio: String
     var mastered: [String]
@@ -148,15 +149,15 @@ struct StatColumn: View {
 }
 
 struct StatsStrip: View {
-    let sessions: String
-    let speakingTime: String
+    let level: String
+    let xpProgress: String
     let streak: String
 
     var body: some View {
         HStack(spacing: 0) {
-            cell("mic", "Sessions", sessions, tint: ProfilePalette.deepPlum)
+            cell("star.fill", "Level", level, tint: ProfilePalette.deepPlum)
             Divider().frame(height: 44)
-            cell("clock", "Speaking Time", speakingTime, tint: ProfilePalette.deepPlum)
+            cell("bolt.fill", "XP", xpProgress, tint: ProfilePalette.deepPlum)
             Divider().frame(height: 44)
             cell("flame", "Streak", streak, tint: ProfilePalette.brightOrange)
         }
@@ -277,6 +278,7 @@ struct SpeakingProgressCard: View {
 
 struct ProfileBody<Action: View>: View {
     let data: ProfileDisplayData
+    var photo: UIImage? = nil
     var onFriendsTapped: (() -> Void)? = nil
     var onAddMastered: (() -> Void)? = nil
     var onAddChallenging: (() -> Void)? = nil
@@ -292,7 +294,7 @@ struct ProfileBody<Action: View>: View {
     var body: some View {
         VStack(spacing: 16) {
             VStack(spacing: 4) {
-                ProfileAvatar(initials: data.initials)
+                ProfileAvatar(initials: data.initials, photo: photo)
                 Text(data.displayName)
                     .font(.system(size: 28, weight: .bold, design: .rounded))
                     .foregroundStyle(ProfilePalette.deepPlum)
@@ -312,7 +314,7 @@ struct ProfileBody<Action: View>: View {
 
             action
 
-            StatsStrip(sessions: data.sessions, speakingTime: data.speakingTime, streak: data.streak)
+            StatsStrip(level: data.level, xpProgress: data.xpProgress, streak: data.streak)
 
             ProfileSection(title: "Bio:") {
                 Text(data.bio.isEmpty ? "No bio yet." : data.bio)

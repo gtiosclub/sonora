@@ -41,9 +41,7 @@ enum AchievementService {
         switch category {
         case .sessions:   p.completedSessions
         case .drills:     p.completedDrills
-        case .xp:         p.lifetimeXP
         case .weeklyWins: p.weeklyWins
-        case .streak:     0   // not tracked in UserProgress yet
         }
     }
 }
