@@ -48,6 +48,7 @@ final class EditProfileViewModel: ObservableObject {
     }
 
     // MARK: - Display
+    var userId: String { original.id }
     var initials: String { original.initials }
 
     // MARK: - Validation

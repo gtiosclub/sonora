@@ -17,8 +17,8 @@ struct AchievementTestView: View {
     var body: some View {
         List {
             Section("Current streak badge") {
-                if let badge, let definition = StreakAchievementService.streakAchievement(for: badge) {
-                    Text("\(definition.artworkName) \(definition.name)")
+                if let badge, let streakBadge = StreakAchievementService.streakAchievement(for: badge) {
+                    Text("\(streakBadge.artworkName) \(streakBadge.name)")
                         .font(.title2.bold())
                     Text("Earned \(badge.earnedAt.formatted(date: .abbreviated, time: .shortened))")
                         .foregroundStyle(.secondary)

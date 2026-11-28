@@ -18,6 +18,7 @@ struct SpeakingProgressView: View {
     private let labelWidth: CGFloat = 76
     private let cellHeight: CGFloat = 34
     private let gap: CGFloat = 6
+    private let cellWidth: CGFloat = 36
     private let progressGreen = Color(red: 138 / 255, green: 154 / 255, blue: 91 / 255)
     private let barText = Color(red: 99 / 255, green: 117 / 255, blue: 53 / 255)
 
@@ -50,6 +51,7 @@ struct SpeakingProgressView: View {
         .background(ProfilePalette.softBeige.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .animation(.easeInOut(duration: 0.2), value: viewModel.selectedSession)
+        .task { await viewModel.load() }
     }
 
     // MARK: - Heatmap
@@ -80,30 +82,14 @@ struct SpeakingProgressView: View {
                         }
                     }
 
-                    VStack(spacing: gap) {
-                        ForEach(rows) { row in
-                            HStack(spacing: gap) {
-                                ForEach(Array(row.colors.enumerated()), id: \.offset) { column, color in
-                                    cell(color: color, row: row.name, column: column)
-                                }
-                            }
+                    if columns > 8 {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            heatGridContent(rows: rows, columns: columns, fixedWidth: true)
                         }
+                    } else {
+                        heatGridContent(rows: rows, columns: columns, fixedWidth: false)
                     }
                 }
-
-                HStack(spacing: gap) {
-                    ForEach(0..<columns, id: \.self) { index in
-                        Text("\(index + 1)")
-                            .font(.caption2.weight(viewModel.selectedSession == index ? .bold : .regular))
-                            .foregroundStyle(ProfilePalette.secondaryText)
-                            .frame(maxWidth: .infinity, minHeight: 24)
-                            .contentShape(Rectangle())
-                            .onTapGesture { viewModel.selectSession(index) }
-                            .accessibilityLabel("Session \(index + 1)")
-                            .accessibilityAddTraits(.isButton)
-                    }
-                }
-                .padding(.leading, labelWidth + 8)
 
                 Text("Sessions progress from oldest to newest.")
                     .font(.caption2)
@@ -115,6 +101,52 @@ struct SpeakingProgressView: View {
         .background(RoundedRectangle(cornerRadius: 16).fill(ProfilePalette.cardFill))
         .overlay(RoundedRectangle(cornerRadius: 16)
             .strokeBorder(ProfilePalette.lavender, lineWidth: 1))
+    }
+
+    @ViewBuilder
+    private func heatGridContent(rows: [HeatMapRow], columns: Int, fixedWidth: Bool) -> some View {
+        let w: CGFloat? = fixedWidth ? cellWidth : nil
+        VStack(alignment: .leading, spacing: gap) {
+            ForEach(rows) { row in
+                HStack(spacing: gap) {
+                    ForEach(Array(row.colors.enumerated()), id: \.offset) { column, color in
+                        cell(color: color, row: row.name, column: column)
+                            .frame(width: w, height: cellHeight)
+                    }
+                }
+            }
+            heatSessionNumbers(columns: columns, fixedWidth: fixedWidth)
+        }
+    }
+
+    private func heatSessionNumbers(columns: Int, fixedWidth: Bool) -> some View {
+        HStack(spacing: gap) {
+            ForEach(0..<columns, id: \.self) { index in
+                sessionNumberLabel(index: index, fixedWidth: fixedWidth)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func sessionNumberLabel(index: Int, fixedWidth: Bool) -> some View {
+        let isSelected = viewModel.selectedSession == index
+        let label = Text("\(index + 1)")
+            .font(.caption2.weight(isSelected ? .bold : .regular))
+            .foregroundStyle(ProfilePalette.secondaryText)
+
+        if fixedWidth {
+            label
+                .frame(width: cellWidth)
+                .frame(minHeight: 24)
+                .contentShape(Rectangle())
+                .onTapGesture { viewModel.selectSession(index) }
+        } else {
+            label
+                .frame(maxWidth: .infinity)
+                .frame(minHeight: 24)
+                .contentShape(Rectangle())
+                .onTapGesture { viewModel.selectSession(index) }
+        }
     }
 
     private func cell(color: RGBColor, row: String, column: Int) -> some View {

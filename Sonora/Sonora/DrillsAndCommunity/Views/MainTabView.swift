@@ -72,12 +72,24 @@ struct MainTabView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .profile:
                 NavigationStack {
-                    ProfileView(viewModel: ProfileViewModel(profile: exampleUserProfile, streak: auth.currentUser?.streak ?? 0),
+                    ProfileView(viewModel: ProfileViewModel(
+                                    profile: initialProfile,
+                                    streak: auth.currentUser?.streak ?? 0,
+                                    repository: FirestoreProfileRepository()),
                                 friendshipService: friendshipService)
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var initialProfile: UserProfile {
+        guard let user = auth.currentUser else { return exampleUserProfile }
+        return UserProfile(
+            id: user.userId, fullName: "", username: user.username,
+            email: user.email, phoneNumber: "", bio: "",
+            totalSessions: 0, totalSpeakingSeconds: 0,
+            masteredTopics: [], challengingTopics: [], modes: [])
     }
 
     /// White pill bar: the selected tab is olive (filled icon), the rest purple.
