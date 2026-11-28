@@ -47,7 +47,7 @@ struct MainTabView: View {
             case .home:
                 NavigationStack { HomeView() }
             case .practice:
-                ContentView() // existing practice + test links screen
+                NavigationStack { PracticeView() }
             case .progress:
                 NavigationStack { SpeakingProgressView(viewModel: SpeakingProgressViewModel()) }
             case .profile:
