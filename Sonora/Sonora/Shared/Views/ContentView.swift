@@ -9,6 +9,7 @@ import SwiftUI
 
 struct ContentView: View {
     @Environment(AuthManager.self) private var auth
+    @State private var showPairing = false
 
     var body: some View {
         VStack {
@@ -38,17 +39,25 @@ struct ContentView: View {
                     Text("Go to Drills & Community Test View")
                 }
 
-                NavigationLink(destination: PairingSetupView()) {
-                    Text("Go to Live Session Pairing View")
+                Button("Go to Live Session Pairing View") {
+                    showPairing = true
+                }
+
+                NavigationLink(destination: SessionHistoryView()) {
+                    Text("Go to Recent Sessions")
                 }
 
                 NavigationLink(destination: SessionReviewView(
                     videoURL: Bundle.main.url(forResource: "sample_presentation", withExtension: "mov"),
-                    savedTranscript: Self.savedDemoTranscript
+                    savedTranscript: Self.savedDemoTranscript,
+                    userID: auth.userID
                 )) {
                     Text("Go to Analysis Feedback View")
                 }
             }
+        }
+        .fullScreenCover(isPresented: $showPairing) {
+            PairingSetupView()
         }
         .padding()
     }

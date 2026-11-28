@@ -11,6 +11,9 @@ struct SessionTranscriptView: View {
     let report: AnalysisReport
     var videoURL: URL?
     var dateText: String = "Recorded Oct 18, 2026 · 4:35"
+    /// Overall scores for recent sessions (oldest -> newest, ending on this one),
+    /// used for the real Progress chart. Empty / single-element = not enough history.
+    var recentScores: [Double] = []
 
     /// Cap heights so long transcripts/moments scroll within their own pane.
     /// Each pane still shrinks to fit when its content is shorter than the cap.
@@ -114,7 +117,7 @@ struct SessionTranscriptView: View {
             HStack {
                 Text("0:00")
                 Spacer()
-                Text(Self.timestamp(timelineDuration))
+                Text(timelineDuration.asClock)
             }
             .font(.caption2.monospacedDigit())
             .foregroundStyle(SonoraColor.textSecondary)
@@ -153,7 +156,7 @@ struct SessionTranscriptView: View {
         let isSelected = selectedSegmentID == segment.id
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 12) {
-                Text(Self.timestamp(segment.start))
+                Text(segment.start.asClock)
                     .font(.caption.monospacedDigit().weight(.semibold))
                     .foregroundStyle(SonoraColor.accent)
                     .frame(width: 44, alignment: .leading)
@@ -177,7 +180,7 @@ struct SessionTranscriptView: View {
                 } else {
                     ForEach(Array(segment.findings.enumerated()), id: \.offset) { _, finding in
                         HStack(alignment: .top, spacing: 8) {
-                            SonoraTag(text: Self.timestamp(finding.start))
+                            SonoraTag(text: finding.start.asClock)
                             Text(finding.message)
                                 .font(.caption)
                                 .foregroundStyle(SonoraColor.warningText)
@@ -211,7 +214,7 @@ struct SessionTranscriptView: View {
                                 selectMoment(finding)
                             } label: {
                                 HStack(spacing: 12) {
-                                    SonoraTag(text: Self.timestamp(finding.start))
+                                    SonoraTag(text: finding.start.asClock)
                                     Text(finding.message)
                                         .font(.subheadline)
                                         .foregroundStyle(SonoraColor.textPrimary)
@@ -268,30 +271,52 @@ struct SessionTranscriptView: View {
     
     // MARK: - Progress
 
+    @ViewBuilder
     private var progressSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             SonoraSectionHeader("Progress")
             VStack(alignment: .leading, spacing: 12) {
-                Text("Filler words across recent sessions")
+                Text("Overall score across recent sessions")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(SonoraColor.textPrimary)
-                HStack(alignment: .bottom, spacing: 10) {
-                    ForEach(Array(Self.progressSample.enumerated()), id: \.offset) { index, value in
-                        let isLatest = index == Self.progressSample.count - 1
-                        Capsule()
-                            .fill(isLatest ? SonoraColor.accent : SonoraColor.track)
-                            .frame(height: CGFloat(value) * 10)
-                            .frame(maxWidth: .infinity)
+
+                if recentScores.count >= 2 {
+                    HStack(alignment: .bottom, spacing: 10) {
+                        ForEach(Array(recentScores.enumerated()), id: \.offset) { index, value in
+                            let isLatest = index == recentScores.count - 1
+                            Capsule()
+                                .fill(isLatest ? SonoraColor.accent : SonoraColor.track)
+                                .frame(height: Self.barHeight(for: value))
+                                .frame(maxWidth: .infinity)
+                        }
                     }
+                    .frame(height: 90, alignment: .bottom)
+                    Text(Self.progressCaption(recentScores))
+                        .font(.caption)
+                        .foregroundStyle(SonoraColor.textSecondary)
+                } else {
+                    Text("Not enough history yet — complete more sessions to see your trend.")
+                        .font(.caption)
+                        .foregroundStyle(SonoraColor.textSecondary)
                 }
-                .frame(height: 90, alignment: .bottom)
-                Text("Trending down — fewer fillers than last session.")
-                    .font(.caption)
-                    .foregroundStyle(SonoraColor.textSecondary)
             }
             .sonoraCard()
         }
         .padding(.top, 10)
+    }
+
+    /// Scales a 0–100 overall score to a bar height that fits the 90pt chart.
+    private static func barHeight(for value: Double) -> CGFloat {
+        max(CGFloat(min(max(value, 0), 100)) / 100 * 86, 4)
+    }
+
+    /// Honest caption comparing the latest session to the previous one.
+    private static func progressCaption(_ values: [Double]) -> String {
+        guard values.count >= 2 else { return "" }
+        let delta = Int((values[values.count - 1] - values[values.count - 2]).rounded())
+        if delta > 0 { return "Up \(delta) points since your last session." }
+        if delta < 0 { return "Down \(-delta) points since your last session." }
+        return "About the same as your last session."
     }
 
     private var bottomButton: some View {
@@ -359,14 +384,6 @@ struct SessionTranscriptView: View {
         GeometryReader { geo in
             Color.clear.preference(key: PaneHeightKey.self, value: geo.size.height)
         }
-    }
-
-    /// Illustrative recent-session filler counts for the Progress placeholder.
-    private static let progressSample = [7, 6, 8, 5, 4]
-
-    static func timestamp(_ seconds: TimeInterval) -> String {
-        let total = Int(seconds.rounded())
-        return String(format: "%d:%02d", total / 60, total % 60)
     }
 
     /// Groups transcript words into readable segments (new segment on a pause gap
