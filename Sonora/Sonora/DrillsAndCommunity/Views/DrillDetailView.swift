@@ -8,39 +8,38 @@
 import SwiftUI
 
 struct DrillDetailView: View {
-    @Environment(AuthManager.self) private var auth
-
     /// The past session the drill came from. nil for a starter drill.
     let session: Session?
-    /// Set for a starter drill: "Get a different drill" moves to the mode's next starter drill.
-    let starterMode: Session.Mode?
-    let responseMode: DrillResponseMode
+    /// Audio only or video. Picked on this screen, before recording.
+    @State private var responseMode: DrillResponseMode
+    /// Solo drills "Get a different drill" cycles through when there's no session
+    /// (the mode's starter drills, or a skill's drills in the library).
+    private let alternatives: [StarterDrill]
 
     // The drill on screen. "Get a different drill" replaces these.
     @State private var drill: any DrillKind
     @State private var drillText: String
     /// What to talk about when there's no session (a starter drill's prompt).
     @State private var prompt: String?
+    /// Mode of the solo drill on screen. Can change when cycling through a skill's drills.
+    @State private var starterMode: Session.Mode?
     /// rawValues of every drill shown on this screen, so a new one is never a repeat.
     @State private var shownDrills: Set<String>
     @State private var isFindingAnother = false
-    @State private var isCompleting = false
-    @State private var completion: DrillCompletionService.Outcome?
-    @State private var completionError: String?
-
-    private var mode: Session.Mode? { session?.mode ?? starterMode }
 
     init(
         session: Session? = nil,
         prompt: String? = nil,
         starterMode: Session.Mode? = nil,
+        alternatives: [StarterDrill]? = nil,
         responseMode: DrillResponseMode,
         drill: any DrillKind,
         drillText: String
     ) {
         self.session = session
-        self.starterMode = starterMode
-        self.responseMode = responseMode
+        _starterMode = State(initialValue: starterMode)
+        self.alternatives = alternatives ?? starterMode?.starterDrills ?? []
+        _responseMode = State(initialValue: responseMode)
         _drill = State(initialValue: drill)
         _drillText = State(initialValue: drillText)
         _prompt = State(initialValue: prompt)
@@ -81,46 +80,20 @@ struct DrillDetailView: View {
                 }
 
                 VStack(spacing: 14) {
-                    Label(responseMode.title, systemImage: responseMode.icon)
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(HomeColor.inactive)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 8) {
+                        DrillSectionHeader("Respond with")
+                        ResponseModePicker(selection: $responseMode)
+                        Text(responseMode.hint)
+                            .font(.caption)
+                            .foregroundStyle(HomeColor.inactive)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
                     Button {
                     } label: {
                         Label("Start recording", systemImage: "record.circle")
                     }
                     .buttonStyle(DrillPrimaryButtonStyle())
-
-                    if let completion {
-                        completionCard(completion)
-                    } else {
-                        // Stand-in until recording is built: finishing a recording
-                        // should call the same complete() instead.
-                        Button {
-                            Task { await completeDrill() }
-                        } label: {
-                            if isCompleting {
-                                ProgressView().tint(HomeColor.purple)
-                            } else {
-                                Label("Mark drill as done", systemImage: "checkmark.circle")
-                            }
-                        }
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(HomeColor.purple)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(.white, in: RoundedRectangle(cornerRadius: 18))
-                        .overlay(RoundedRectangle(cornerRadius: 18).stroke(HomeColor.purple, lineWidth: 1.5))
-                        .disabled(isCompleting || mode == nil)
-                    }
-
-                    if let completionError {
-                        Text(completionError)
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                            .multilineTextAlignment(.center)
-                    }
 
                     Button {
                         Task { await getDifferentDrill() }
@@ -136,7 +109,7 @@ struct DrillDetailView: View {
                     }
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(HomeColor.purple)
-                    .disabled(isFindingAnother || isCompleting)
+                    .disabled(isFindingAnother)
                 }
                 .padding(.top, 4)
             }
@@ -147,55 +120,7 @@ struct DrillDetailView: View {
         .toolbar(.hidden, for: .navigationBar)
     }
 
-    private func completionCard(_ outcome: DrillCompletionService.Outcome) -> some View {
-        let streak = outcome.streak
-        var details = ["+\(outcome.xp) XP", "\(streak.streak)-day streak"]
-        if streak.usedFreeze { details.append("used a streak freeze") }
-        return HStack(spacing: 12) {
-            Image(systemName: "checkmark.seal.fill")
-                .font(.title2)
-                .foregroundStyle(HomeColor.olive)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Drill complete!")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(HomeColor.purple)
-                Text(details.joined(separator: " · "))
-                    .font(.caption)
-                    .foregroundStyle(HomeColor.inactive)
-            }
-            Spacer(minLength: 0)
-        }
-        .drillCard()
-    }
-
-    private func completeDrill() async {
-        guard let userId = auth.userID else {
-            completionError = "Sign in to save your drill."
-            return
-        }
-        guard let mode else { return }
-        isCompleting = true
-        completionError = nil
-        defer { isCompleting = false }
-        do {
-            completion = try await DrillCompletionService.complete(
-                userId: userId,
-                mode: mode,
-                kind: drill,
-                prompt: session?.displayPrompt ?? prompt ?? "",
-                coachNote: drillText,
-                sourceSession: session
-            )
-            await auth.refreshCurrentUser() // shows the new streak elsewhere in the app
-        } catch {
-            print("Completing drill failed: \(error)")
-            completionError = "Couldn't save your drill. Try again."
-        }
-    }
-
     private func getDifferentDrill() async {
-        completion = nil
-        completionError = nil
         if let session {
             // Generated drill: ask again for this session, skipping drills already shown.
             // Once every drill in the mode has been shown, start over (minus the current one).
@@ -208,15 +133,16 @@ struct DrillDetailView: View {
             drill = next.drill
             drillText = next.drillContext
             shownDrills.insert(next.drill.rawValue)
-        } else if let starterMode {
-            // Starter drill: move to the next one in the mode's list, wrapping around.
-            let starters = starterMode.starterDrills
-            guard !starters.isEmpty else { return }
-            let index = starters.firstIndex { $0.drill.rawValue == drill.rawValue } ?? -1
-            let next = starters[(index + 1) % starters.count]
+        } else if !alternatives.isEmpty {
+            // Solo drill: move to the next one in the list, wrapping around.
+            let index = alternatives.firstIndex {
+                $0.drill.rawValue == drill.rawValue && $0.mode == starterMode
+            } ?? -1
+            let next = alternatives[(index + 1) % alternatives.count]
             drill = next.drill
             drillText = next.coachNote
             prompt = next.prompt
+            starterMode = next.mode
         }
     }
 }

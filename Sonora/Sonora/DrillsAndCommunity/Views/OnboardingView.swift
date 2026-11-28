@@ -75,7 +75,7 @@ struct OnboardingView: View {
                     }
 
                     field("PHONE NUMBER (OPTIONAL)",
-                          hint: viewModel.phoneError ?? "Lets friends find you by phone.",
+                          hint: viewModel.phoneError,
                           hintIsError: viewModel.phoneError != nil) {
                         TextField("(555) 555-5555", text: $viewModel.phone)
                             .textContentType(.telephoneNumber)

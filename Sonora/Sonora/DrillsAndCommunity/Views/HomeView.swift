@@ -18,12 +18,14 @@ enum HomeColor {
     static let border = Color(hex: 0xC9C9D3)
     static let track = Color(hex: 0xE8E8E8)
     static let inactive = Color(hex: 0x8E8FA3)
+    static let orange = Color(hex: 0xE2703A)
 }
 
 struct HomeView: View {
     @Environment(AuthManager.self) private var auth
     @State private var viewModel = HomeViewModel()
     @State private var showPairing = false
+    @State private var showDeveloperTools = false
 
     var body: some View {
         ScrollView {
@@ -34,6 +36,16 @@ struct HomeView: View {
                 section("Quick start") { quickStart }
                 section("Recent session") { recentSession }
                 section("Your progress") { progressCards }
+
+                // ContentView: test screens and Sign out.
+                Button {
+                    showDeveloperTools = true
+                } label: {
+                    Label("Developer tools", systemImage: "wrench.and.screwdriver")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(HomeColor.inactive)
+                }
+                .frame(maxWidth: .infinity)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
@@ -44,6 +56,7 @@ struct HomeView: View {
             if let userId = auth.userID { await viewModel.load(userId: userId) }
         }
         .fullScreenCover(isPresented: $showPairing) { PairingSetupView() }
+        .sheet(isPresented: $showDeveloperTools) { ContentView() }
     }
 
     // MARK: Header
@@ -288,3 +301,11 @@ private extension Session {
         .joined(separator: " · ")
     }
 }
+
+#Preview {
+    NavigationStack {
+        HomeView()
+    }
+    .environment(AuthManager())
+}
+

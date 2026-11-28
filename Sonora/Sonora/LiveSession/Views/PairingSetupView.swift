@@ -31,6 +31,11 @@ struct PairingSetupView: View {
     ]
 
     let practicePartners = ["Live person", "AI partner"]
+
+    /// `initialPartner`: "Live person" or "AI partner", pre-selected when the screen opens.
+    init(initialPartner: String = "Live person") {
+        _practicePartner = State(initialValue: initialPartner)
+    }
     
     var body: some View {
         NavigationStack(path: $router.path) {

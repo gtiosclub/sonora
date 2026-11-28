@@ -1,0 +1,120 @@
+//
+//  DrillCatalog.swift
+//  Sonora
+//
+
+import Foundation
+
+/// The four skills sessions are scored on (SessionSkillScore / SkillProfile).
+/// The drill library groups drills by these; drill generation is unchanged.
+enum DrillSkill: String, CaseIterable, Identifiable {
+    case content = "Content"
+    case clarity = "Clarity"
+    case confidence = "Confidence"
+    case engagement = "Engagement"
+
+    var id: String { rawValue }
+
+    /// What the skill covers, following SessionScorer's rubric.
+    var blurb: String {
+        switch self {
+        case .content: "What you say: arguments, examples and structure"
+        case .clarity: "Filler words, pace and a clear order"
+        case .confidence: "Eye contact, posture and answering without hedging"
+        case .engagement: "Hooks, vocal variety and keeping people interested"
+        }
+    }
+
+    /// The user's weakest skill, from their SkillProfile scores.
+    static func weakest(in profile: SkillProfile) -> DrillSkill {
+        let scores: [(DrillSkill, Int)] = [
+            (.content, profile.content.score),
+            (.clarity, profile.clarity.score),
+            (.confidence, profile.confidence.score),
+            (.engagement, profile.engaging.score),
+        ]
+        return scores.min { $0.1 < $1.1 }?.0 ?? .content
+    }
+}
+
+// Which skill each drill type mainly works on. UI metadata only.
+extension DrillTaskType {
+    var skill: DrillSkill {
+        switch self {
+        case .rebuttal, .analyzeSession, .newArgument, .argueOtherSide: .content
+        case .openingStatement, .closingStatement: .clarity
+        case .crossExamination: .engagement
+        }
+    }
+}
+
+extension InterviewDrillType {
+    var skill: DrillSkill {
+        switch self {
+        case .starStructure, .tellMeAboutYourself: .content
+        case .conciseAnswer: .clarity
+        case .followUpQuestion, .weaknessQuestion: .confidence
+        case .questionsForInterviewer: .engagement
+        }
+    }
+}
+
+extension PresentationDrillType {
+    var skill: DrillSkill {
+        switch self {
+        case .transitions, .pacing, .closingSummary: .clarity
+        case .bodyLanguage: .confidence
+        case .openingHook, .vocalVariety: .engagement
+        }
+    }
+}
+
+/// One drill type in one mode, as the library lists it.
+struct CatalogDrill: Identifiable {
+    let mode: Session.Mode
+    let kind: any DrillKind
+    let skill: DrillSkill
+    /// A solo version with its own prompt. nil = the drill works on a past session
+    /// (e.g. "rebuttal" needs the other side's arguments).
+    let standalone: StarterDrill?
+
+    var id: String { DrillCatalog.id(mode: mode, kind: kind.rawValue) }
+    var needsSession: Bool { standalone == nil }
+}
+
+enum DrillCatalog {
+    static let modes: [Session.Mode] = [.debate, .interview, .speech]
+
+    static func id(mode: Session.Mode, kind: String) -> String { "\(mode.rawValue)-\(kind)" }
+
+    /// Every drill type in every mode, in a stable order.
+    static let all: [CatalogDrill] = modes.flatMap { mode in
+        let standalone = mode.standaloneDrills
+        return mode.drillOptions.map { kind in
+            CatalogDrill(
+                mode: mode,
+                kind: kind,
+                skill: skill(of: kind),
+                standalone: standalone.first { $0.drill.rawValue == kind.rawValue }
+            )
+        }
+    }
+
+    static func drills(for skill: DrillSkill) -> [CatalogDrill] {
+        all.filter { $0.skill == skill }
+    }
+
+    /// The solo drills for a skill: what "Get a different drill" cycles through.
+    static func standaloneDrills(for skill: DrillSkill) -> [StarterDrill] {
+        drills(for: skill).compactMap(\.standalone)
+    }
+
+    static func skill(of kind: any DrillKind) -> DrillSkill {
+        switch kind {
+        case let debate as DrillTaskType: debate.skill
+        case let interview as InterviewDrillType: interview.skill
+        case let presentation as PresentationDrillType: presentation.skill
+        default: .content
+        }
+    }
+}
