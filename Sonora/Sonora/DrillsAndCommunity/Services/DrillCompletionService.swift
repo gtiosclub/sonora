@@ -1,0 +1,73 @@
+//
+//  DrillCompletionService.swift
+//  Sonora
+//
+
+import Foundation
+import FirebaseFirestore
+
+/// Finishes a drill: saves it, adds XP and badges, and updates the daily streak.
+enum DrillCompletionService {
+    struct Outcome {
+        let drill: Drill
+        let xp: Int
+        let streak: StreakService.Result
+    }
+
+    /// - Parameters:
+    ///   - sourceSession: the session the drill was made from; nil for a starter drill.
+    ///   - improvement: how much the drilled skill improved. 0 until drill responses are
+    ///     recorded and scored.
+    static func complete(
+        userId: String,
+        mode: Session.Mode,
+        kind: any DrillKind,
+        prompt: String,
+        coachNote: String,
+        sourceSession: Session?,
+        duration: Double = 0,
+        improvement: Int = 0,
+        date: Date = Date()
+    ) async throws -> Outcome {
+        let drill = Drill(
+            id: UUID().uuidString,
+            userId: userId,
+            transcript: "",
+            summary: coachNote,
+            mode: mode,
+            date: date,
+            duration: duration,
+            successCriteria: kind.instruction,
+            results: "",
+            skill: targetSkill(from: sourceSession),
+            subSkill: kind.title,
+            improvement: improvement,
+            difficulty: sourceSession == nil ? "starter" : "standard",
+            sourceSession: sourceSession,
+            topic: sourceSession?.topic,
+            prompt: prompt,
+            taskType: kind as? DrillTaskType,
+            drillKind: kind.rawValue
+        )
+
+        // Users/{uid}/Drills/{drillId}
+        try Firestore.firestore()
+            .collection("Users").document(userId)
+            .collection("Drills").document(drill.id)
+            .setData(from: drill)
+
+        // +1 completedDrills, XP, weekly XP, badges (safe to call twice for one drill).
+        try await UserProgressService.recordDrillCompletion(drill)
+        let streak = try await StreakService.recordDrill(userId: userId, at: date)
+
+        return Outcome(drill: drill, xp: XPService.drillXP(for: drill), streak: streak)
+    }
+
+    /// The session's weakest skill, which the drill targets. A starter drill has none.
+    private static func targetSkill(from session: Session?) -> Skill {
+        guard let weakest = session?.sessionSkillScore?.weakest else {
+            return Skill(id: "general", score: 0, summary: "")
+        }
+        return Skill(id: weakest.name.lowercased(), score: weakest.score, summary: "")
+    }
+}

@@ -11,14 +11,19 @@ import SwiftUI
 
 struct AppLayout<Content: View>: View {
     let content: Content
+    var backgroundColor: Color = .white
 
-    init(@ViewBuilder content: () -> Content) {
+    init(
+        backgroundColor: Color = .white,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.backgroundColor = backgroundColor
         self.content = content()
     }
 
     var body: some View {
         ZStack {
-            Color.white
+            backgroundColor
                 .ignoresSafeArea()
 
             content
@@ -28,10 +33,12 @@ struct AppLayout<Content: View>: View {
     }
 }
 
-// Reusable black button
+// Reusable primary button
 struct PrimaryButton: View {
     let title: String
     let action: () -> Void
+
+    var backgroundColor: Color = .black
 
     var body: some View {
         Button(action: action) {
@@ -40,7 +47,7 @@ struct PrimaryButton: View {
                 .foregroundColor(.white)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
-                .background(Color.black)
+                .background(backgroundColor)
                 .cornerRadius(6)
         }
     }
