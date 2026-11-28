@@ -18,78 +18,77 @@ struct SessionHistoryView: View {
     @State private var rematchingSessionID: String?
     @State private var rematchMessage: String?
 
+    // No NavigationStack here: it's pushed from screens that already have one
+    // (Profile, Developer tools), and a nested stack breaks navigation.
     var body: some View {
-        NavigationStack {
-            Group {
-                if isLoading {
-                    ProgressView("Loading sessions...")
-                } else if let errorMessage {
-                    ContentUnavailableView(
-                        "Unable to Load Sessions",
-                        systemImage: "exclamationmark.triangle",
-                        description: Text(errorMessage)
-                    )
-                } else if sessions.isEmpty {
-                    ContentUnavailableView(
-                        "No Recent Sessions",
-                        systemImage: "clock",
-                        description: Text("Your completed sessions will appear here.")
-                    )
-                } else {
-                    List(sessions) { session in
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(session.mode.rawValue.capitalized)
-                                .font(.headline)
-                            
-                            Text(opponentNames[session.id] ?? "Loading opponent...")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-
-                            Text(session.createdAt, style: .date)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                            
-                            NavigationLink {
-                                SavedSessionAnalysisView(session: session)
-                            } label: {
-                                Label("View Analysis", systemImage: "chart.bar.xaxis")
-                            }
-                            
-                            if session.opponentType == .human {
-                                Button {
-                                    Task {
-                                        await rematch(session: session)
-                                    }
-                                } label: {
-                                    if rematchingSessionID == session.id {
-                                        ProgressView()
-                                    } else {
-                                        Text("Rematch")
-                                    }
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .disabled(rematchingSessionID != nil)
-                            }
-                        }
-                        .padding(.vertical, 6)
-                    }
-                }
-            }
-            .navigationTitle("Recent Sessions")
-            .alert(
-                "Rematch",
-                isPresented: Binding(
-                    get: { rematchMessage != nil },
-                    set: { if !$0 { rematchMessage = nil } }
+        Group {
+            if isLoading {
+                ProgressView("Loading sessions...")
+            } else if let errorMessage {
+                ContentUnavailableView(
+                    "Unable to Load Sessions",
+                    systemImage: "exclamationmark.triangle",
+                    description: Text(errorMessage)
                 )
-            ) {
-                Button("OK") {
-                    rematchMessage = nil
-                }
-            } message: {
-                Text(rematchMessage ?? "")
-            }
+            } else if sessions.isEmpty {
+                ContentUnavailableView(
+                    "No Recent Sessions",
+                    systemImage: "clock",
+                    description: Text("Your completed sessions will appear here.")
+                )
+            } else {
+                List(sessions) { session in
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(session.mode.rawValue.capitalized)
+                            .font(.headline)
+                        
+                        Text(opponentNames[session.id] ?? "Loading opponent...")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
 
+                        Text(session.createdAt, style: .date)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        
+                        NavigationLink {
+                            SavedSessionAnalysisView(session: session)
+                        } label: {
+                            Label("View Analysis", systemImage: "chart.bar.xaxis")
+                        }
+                        
+                        if session.opponentType == .human {
+                            Button {
+                                Task {
+                                    await rematch(session: session)
+                                }
+                            } label: {
+                                if rematchingSessionID == session.id {
+                                    ProgressView()
+                                } else {
+                                    Text("Rematch")
+                                }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(rematchingSessionID != nil)
+                        }
+                    }
+                    .padding(.vertical, 6)
+                }
+            }
+        }
+        .navigationTitle("Recent Sessions")
+        .alert(
+            "Rematch",
+            isPresented: Binding(
+                get: { rematchMessage != nil },
+                set: { if !$0 { rematchMessage = nil } }
+            )
+        ) {
+            Button("OK") {
+                rematchMessage = nil
+            }
+        } message: {
+            Text(rematchMessage ?? "")
         }
         .task {
             await loadSessions()

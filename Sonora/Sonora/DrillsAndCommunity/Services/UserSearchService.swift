@@ -79,7 +79,10 @@ final class UserSearchService {
 
     private func makeUser(id: String, data: [String: Any]) -> FoundUser {
         let username = data[Self.usernameField] as? String ?? ""
-        let name = Self.nameFields.compactMap { data[$0] as? String }.first ?? username
+        // Skip empty names: accounts start with fullName "" until it's filled in.
+        let name = Self.nameFields
+            .compactMap { data[$0] as? String }
+            .first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? username
         return FoundUser(id: id, username: username, displayName: name)
     }
 }
