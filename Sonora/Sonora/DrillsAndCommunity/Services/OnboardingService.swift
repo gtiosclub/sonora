@@ -10,8 +10,8 @@ import FirebaseAuth
 import FirebaseFirestore
 
 final class OnboardingService {
-    // ⚠️ Keep in sync with UserSearchService / FirestoreProfileRepository.
-    private static let usersCollection = "users"
+    // Same document as the account (Users/{uid}); see FirestoreProfileRepository.
+    private static let usersCollection = "Users"
     // One tiny document per username, so two people can't claim the same one.
     private static let usernamesCollection = "usernames"
 
@@ -19,11 +19,11 @@ final class OnboardingService {
 
     var currentUserId: String? { Auth.auth().currentUser?.uid }
 
-    /// True once the user has a profile document. Use this to decide whether
+    /// True once the user's account has profile fields. Use this to decide whether
     /// a signed-in user still needs to see onboarding.
     func hasProfile(uid: String) async -> Bool {
         let snapshot = try? await db.collection(Self.usersCollection).document(uid).getDocument()
-        return snapshot?.exists ?? false
+        return snapshot?.get("fullName") != nil
     }
 
     /// Creates the Firebase Auth account (email + password) and returns its UID.
@@ -57,6 +57,16 @@ final class OnboardingService {
             "challengingTopics": [String](),
             "modes": [String](),
             "createdAt": FieldValue.serverTimestamp()
+        ].merging(UserService.searchKeys(username: username, email: email)) { _, new in new }
+
+        // Fields `User` needs, for an account that has no Users document yet
+        // (onboarding creates the Auth account itself, without AuthManager.signUp).
+        let newAccountData: [String: Any] = [
+            "userId": uid,
+            "lastLogin": Timestamp(date: Date()),
+            "streak": 0,
+            "streakFreezes": 0,
+            "pastDrills": [Any]()
         ]
 
         _ = try await db.runTransaction { transaction, errorPointer -> Any? in
@@ -75,8 +85,17 @@ final class OnboardingService {
                 return nil
             }
 
+            let accountExists: Bool
+            do {
+                accountExists = try transaction.getDocument(userRef).exists
+            } catch let error as NSError {
+                errorPointer?.pointee = error
+                return nil
+            }
+
             transaction.setData(["uid": uid], forDocument: reservationRef)
-            transaction.setData(userData, forDocument: userRef, merge: true)
+            let data = accountExists ? userData : userData.merging(newAccountData) { old, _ in old }
+            transaction.setData(data, forDocument: userRef, merge: true)
             return nil
         }
     }

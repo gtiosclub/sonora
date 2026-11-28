@@ -64,7 +64,7 @@ final class AuthManager {
             "phoneNumber": "", "bio": "", "totalSessions": 0, "totalDrills": 0,
             "totalSpeakingSeconds": 0, "masteredTopics": [String](),
             "challengingTopics": [String](), "modes": [String]()
-        ], forDocument: db.collection("users").document(uid), merge: true)
+        ], forDocument: db.collection("Users").document(uid), merge: true) // profile fields, same doc as the account
         try await batch.commit()
 
         currentUser = newUser
