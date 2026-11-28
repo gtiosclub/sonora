@@ -72,7 +72,7 @@ final class SessionFeedbackViewModel {
     var postureText: String { "\(Int((feedback.posture * 100).rounded()))%" }
 
     // MARK: - Moments
-    var durationSeconds: Int { session.durationSeconds ?? 0 }
+    var durationSeconds: Int { Int((session.durationSeconds ?? 0).rounded()) }
     var featuredMoment: CommunityReviewMoment? { feedback.moments.first }
 
     func timestamp(for moment: CommunityReviewMoment) -> String {

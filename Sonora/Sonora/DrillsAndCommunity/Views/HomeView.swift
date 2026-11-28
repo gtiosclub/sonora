@@ -281,7 +281,7 @@ private extension Session {
     var detailText: String {
         [
             topic.map { "\($0)".capitalized },
-            durationSeconds.map { "\(max(1, $0 / 60)) min" },
+            durationSeconds.map { "\(max(1, Int($0) / 60)) min" },
             averageScore.map { "\(Int((Double($0) / 20).rounded()))/5" }
         ]
         .compactMap { $0 }

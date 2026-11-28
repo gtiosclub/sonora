@@ -78,7 +78,7 @@ extension Session {
     var detailLine: String {
         var parts = [(startTime ?? createdAt).formatted(.dateTime.month(.abbreviated).day())]
         if let durationSeconds {
-            parts.append("\(durationSeconds / 60) min")
+            parts.append("\(Int(durationSeconds) / 60) min")
         }
         switch mode {
         case .debate: parts.append(opponentType == .ai ? "vs AI" : "vs peer")
