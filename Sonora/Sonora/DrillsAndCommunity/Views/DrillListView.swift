@@ -236,6 +236,7 @@ struct DrillListView: View {
             if let activeStarter {
                 DrillDetailView(
                     prompt: activeStarter.prompt,
+                    starterMode: mode,
                     responseMode: responseMode,
                     drill: activeStarter.drill,
                     drillText: activeStarter.coachNote

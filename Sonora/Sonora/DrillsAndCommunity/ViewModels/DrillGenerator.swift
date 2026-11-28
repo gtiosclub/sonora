@@ -193,7 +193,7 @@ enum DrillPromptText {
         }
     }
 
-    static func request(for session: Session) -> String {
+    static func request(for session: Session, options: [any DrillKind]? = nil) -> String {
         var lines = ["\(session.mode.promptLabel): \(session.prompt ?? "unknown")"]
         if let summary = session.summary {
             lines.append("Summary: \(summary)")
@@ -202,7 +202,7 @@ enum DrillPromptText {
             lines.append("Scores: content \(skills.content.score), clarity \(skills.clarity.score), confidence \(skills.confidence.score), engagement \(skills.engagement.score)")
         }
         lines.append("Drills:")
-        lines += session.mode.drillOptions.map { "- \($0.rawValue): \($0.instruction)" }
+        lines += (options ?? session.mode.drillOptions).map { "- \($0.rawValue): \($0.instruction)" }
         return lines.joined(separator: "\n")
     }
 }
@@ -246,6 +246,13 @@ extension Session.Mode {
         }
     }
 
+    /// The mode's drills minus the ones already shown (by `rawValue`).
+    /// If that leaves nothing, every drill is allowed again.
+    func drillOptions(excluding shown: Set<String>) -> [any DrillKind] {
+        let remaining = drillOptions.filter { !shown.contains($0.rawValue) }
+        return remaining.isEmpty ? drillOptions : remaining
+    }
+
     var fallbackDrill: any DrillKind {
         switch self {
         case .debate: DrillTaskType.analyzeSession
@@ -256,7 +263,14 @@ extension Session.Mode {
 }
 
 protocol DrillContextWriter {
-    func writeDrill(for session: Session) async throws -> WrittenDrill
+    /// `excluding` = rawValues of drills already shown, so the writer picks another.
+    func writeDrill(for session: Session, excluding: Set<String>) async throws -> WrittenDrill
+}
+
+extension DrillContextWriter {
+    func writeDrill(for session: Session) async throws -> WrittenDrill {
+        try await writeDrill(for: session, excluding: [])
+    }
 }
 
 enum DrillWriterError: Error {
@@ -274,18 +288,19 @@ struct OpenAIDrillContextWriter: DrillContextWriter {
     /// Change this one line to switch models. It must support Structured Outputs.
     static let model = "gpt-4.1-mini"
 
-    func writeDrill(for session: Session) async throws -> WrittenDrill {
+    func writeDrill(for session: Session, excluding: Set<String>) async throws -> WrittenDrill {
         let apiKey = Secrets.openAIAPIKey
         guard !apiKey.isEmpty else { throw DrillWriterError.missingAPIKey }
 
         let mode = session.mode
+        let options = mode.drillOptions(excluding: excluding)
         let schema: [String: Any] = [
             "type": "object",
             "properties": [
                 "feedback": ["type": "string", "description": mode.feedbackGuide],
                 "drill": [
                     "type": "string",
-                    "enum": mode.drillOptions.map(\.rawValue),
+                    "enum": options.map(\.rawValue),
                     "description": "The drill from the list that best targets that weakness",
                 ],
                 "assignment": ["type": "string", "description": mode.assignmentGuide],
@@ -297,7 +312,7 @@ struct OpenAIDrillContextWriter: DrillContextWriter {
             "model": Self.model,
             "messages": [
                 ["role": "system", "content": DrillPromptText.instructions(for: mode)],
-                ["role": "user", "content": DrillPromptText.request(for: session)],
+                ["role": "user", "content": DrillPromptText.request(for: session, options: options)],
             ],
             "response_format": [
                 "type": "json_schema",
@@ -337,7 +352,7 @@ struct OpenAIDrillContextWriter: DrillContextWriter {
         let message = try JSONDecoder().decode(Completion.self, from: data).choices.first?.message
         if let refusal = message?.refusal { throw DrillWriterError.refused(refusal) }
         let output = try JSONDecoder().decode(Output.self, from: Data((message?.content ?? "").utf8))
-        guard let drill = mode.drillOptions.first(where: { $0.rawValue == output.drill }) else {
+        guard let drill = options.first(where: { $0.rawValue == output.drill }) else {
             throw DrillWriterError.unknownDrill(output.drill)
         }
         return WrittenDrill(feedback: output.feedback, drill: drill, assignment: output.assignment)
@@ -345,12 +360,15 @@ struct OpenAIDrillContextWriter: DrillContextWriter {
 }
 
 struct TemplateDrillContextWriter: DrillContextWriter {
-    func writeDrill(for session: Session) async throws -> WrittenDrill {
-        Self.drill(for: session, mode: session.mode)
+    func writeDrill(for session: Session, excluding: Set<String>) async throws -> WrittenDrill {
+        Self.drill(for: session, mode: session.mode, excluding: excluding)
     }
 
-    static func drill(for session: Session?, mode: Session.Mode) -> WrittenDrill {
-        let drill = mode.fallbackDrill
+    /// The mode's fallback drill, or the first drill not shown yet if that one was.
+    static func drill(for session: Session?, mode: Session.Mode, excluding: Set<String> = []) -> WrittenDrill {
+        let drill = excluding.contains(mode.fallbackDrill.rawValue)
+            ? (mode.drillOptions(excluding: excluding).first ?? mode.fallbackDrill)
+            : mode.fallbackDrill
         return WrittenDrill(
             feedback: session?.summary ?? "Complete a session to get feedback on your weaknesses.",
             drill: drill,
@@ -370,15 +388,16 @@ enum DrillGenerator {
         return await generate(for: session, writer: writer, needsMoreSessions: sessions.count < requiredSessions)
     }
 
-    static func generate(for session: Session, writer: (any DrillContextWriter)? = nil, needsMoreSessions: Bool = false) async -> DrillPrompt {
+    /// `excluding` = rawValues of drills already shown for this session ("Get a different drill").
+    static func generate(for session: Session, writer: (any DrillContextWriter)? = nil, needsMoreSessions: Bool = false, excluding: Set<String> = []) async -> DrillPrompt {
         let writer = writer ?? OpenAIDrillContextWriter()
 
         let result: WrittenDrill
         do {
-            result = try await writer.writeDrill(for: session)
+            result = try await writer.writeDrill(for: session, excluding: excluding)
         } catch {
             print("Drill writer failed (\(error)), using template instead")
-            result = TemplateDrillContextWriter.drill(for: session, mode: session.mode)
+            result = TemplateDrillContextWriter.drill(for: session, mode: session.mode, excluding: excluding)
         }
 
         return makePrompt(from: result, sessionId: session.id, needsMoreSessions: needsMoreSessions)
