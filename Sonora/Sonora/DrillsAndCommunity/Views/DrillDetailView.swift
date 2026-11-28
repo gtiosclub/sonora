@@ -8,7 +8,10 @@
 import SwiftUI
 
 struct DrillDetailView: View {
-    let session: Session
+    /// The past session the drill came from. nil for a starter drill.
+    var session: Session? = nil
+    /// What to talk about when there's no session (a starter drill's prompt).
+    var prompt: String? = nil
     let responseMode: DrillResponseMode
     let drill: any DrillKind
     let drillText: String
@@ -18,7 +21,7 @@ struct DrillDetailView: View {
             VStack(alignment: .leading, spacing: 18) {
                 DrillTopBar(title: "Your drill")
 
-                DrillBanner(mood: .happy, title: drill.title, message: session.displayPrompt, badge: "2 min drill")
+                DrillBanner(mood: .happy, title: drill.title, message: session?.displayPrompt ?? prompt ?? "", badge: "2 min drill")
 
                 VStack(alignment: .leading, spacing: 10) {
                     Label("Coach's note", systemImage: drill.icon)
@@ -32,7 +35,8 @@ struct DrillDetailView: View {
                 }
                 .drillCard()
 
-                if let skills = session.sessionSkillScore,
+                if let session,
+                   let skills = session.sessionSkillScore,
                    let weakest = skills.weakest,
                    let strongest = skills.strongest {
                     VStack(alignment: .leading, spacing: 12) {
@@ -79,6 +83,18 @@ struct DrillDetailView: View {
             responseMode: .audio,
             drill: DrillTaskType.closingStatement,
             drillText: "Your argument didn't fully wrap up your stance. You should try delivering a concise closing statement for your side."
+        )
+    }
+}
+
+#Preview("Starter drill") {
+    let starter = Session.Mode.interview.starterDrills[0]
+    NavigationStack {
+        DrillDetailView(
+            prompt: starter.prompt,
+            responseMode: .audio,
+            drill: starter.drill,
+            drillText: starter.coachNote
         )
     }
 }

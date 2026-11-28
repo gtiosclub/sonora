@@ -19,6 +19,7 @@ enum DrillTaskType: String, Codable, CaseIterable, DrillKind {
     case analyzeSession
     case newArgument
     case argueOtherSide
+    case openingStatement
     case closingStatement
     case crossExamination
 
@@ -28,6 +29,7 @@ enum DrillTaskType: String, Codable, CaseIterable, DrillKind {
         case .analyzeSession: "Analyze your strengths and weaknesses in this past debate."
         case .newArgument: "Develop a new argument for your side that wasn't used before."
         case .argueOtherSide: "Argue for the side you did not take in this debate."
+        case .openingStatement: "Deliver a clear opening statement that states your side and previews your main points."
         case .closingStatement: "Deliver a concise closing statement for your side."
         case .crossExamination: "Prepare pointed questions to challenge the other side."
         }
@@ -39,6 +41,7 @@ enum DrillTaskType: String, Codable, CaseIterable, DrillKind {
         case .analyzeSession: "Session review"
         case .newArgument: "New argument"
         case .argueOtherSide: "Argue the other side"
+        case .openingStatement: "Opening statement"
         case .closingStatement: "Closing statement"
         case .crossExamination: "Cross-examination"
         }
@@ -50,6 +53,7 @@ enum DrillTaskType: String, Codable, CaseIterable, DrillKind {
         case .analyzeSession: "magnifyingglass"
         case .newArgument: "lightbulb"
         case .argueOtherSide: "arrow.left.arrow.right"
+        case .openingStatement: "megaphone"
         case .closingStatement: "flag"
         case .crossExamination: "questionmark.bubble"
         }
