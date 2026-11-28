@@ -40,7 +40,7 @@ struct ContentView: View {
                 NavigationLink(destination: DrillsCommunityTestView()) {
                     Text("Go to Drills & Community Test View")
                 }
-                
+
                 NavigationLink(destination: ProfileView(
                     viewModel: ProfileViewModel(profile: exampleUserProfile, streak: 5),
                     friendshipService: MockFriendshipService()
@@ -53,8 +53,14 @@ struct ContentView: View {
                 NavigationLink(destination: AchievementTestView()) {
                     Text("Go to Streak Badge Test View")
                 }
-                  
-                Button("Go to Live Session Pairing View") { showPairing = true }
+
+                Button("Go to Live Session Pairing View") {
+                    showPairing = true
+                }
+
+                NavigationLink(destination: SessionHistoryView()) {
+                    Text("Go to Recent Sessions")
+                }
 
                 NavigationLink(destination: SessionReviewView(
                     videoURL: Bundle.main.url(forResource: "sample_presentation", withExtension: "mov"),
