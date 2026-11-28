@@ -63,6 +63,17 @@ enum DrillCompletionService {
         return Outcome(drill: drill, xp: XPService.drillXP(for: drill), streak: streak)
     }
 
+    /// The user's completed drills (Users/{uid}/Drills), newest first.
+    static func completedDrills(userId: String) async throws -> [Drill] {
+        let snapshot = try await Firestore.firestore()
+            .collection("Users").document(userId)
+            .collection("Drills")
+            .getDocuments()
+        return snapshot.documents
+            .compactMap { try? $0.data(as: Drill.self) }
+            .sorted { $0.date > $1.date }
+    }
+
     /// The session's weakest skill, which the drill targets. A starter drill has none.
     private static func targetSkill(from session: Session?) -> Skill {
         guard let weakest = session?.sessionSkillScore?.weakest else {

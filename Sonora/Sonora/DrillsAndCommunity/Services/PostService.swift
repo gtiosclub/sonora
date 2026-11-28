@@ -12,7 +12,8 @@ import FirebaseAuth
 import FirebaseFirestore
 
 final class PostService: PostServicing {
-    private let db = Firestore.firestore()
+    // lazy so creating this object (e.g. in a preview) doesn't touch Firebase until it's used
+    private lazy var db = Firestore.firestore()
     private var postsCollection: CollectionReference { db.collection("Posts") }
     private var currentUserId: String? { Auth.auth().currentUser?.uid }
 
