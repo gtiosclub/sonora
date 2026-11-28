@@ -15,6 +15,8 @@ struct SessionReviewView: View {
     let videoURL: URL?
     var savedTranscript: Transcript? = nil
     var speechType: SpeechType = .interview
+    /// Pulls this user's past scores to fill the Progress sparkline. Nil = no history.
+    var userID: String? = nil
 
     // Held in @State so the analysis survives view re-creations: the heavy pipeline
     // runs once in a Task the model owns, instead of being tied to (and cancelled
@@ -28,11 +30,13 @@ struct SessionReviewView: View {
                 feedback: model.feedback,
                 transcript: model.transcript,
                 report: model.report,
-                videoURL: videoURL
+                videoURL: videoURL,
+                overallHistory: model.overallHistory
             )
         }
         .task {
-            model.start(videoURL: videoURL, savedTranscript: savedTranscript, speechType: speechType)
+            model.start(videoURL: videoURL, savedTranscript: savedTranscript,
+                        speechType: speechType, userID: userID)
         }
     }
 }
@@ -50,20 +54,42 @@ final class SessionReviewModel {
         metrics: [],
         findings: []
     )
+    /// Real overall scores (past sessions + this one, oldest -> newest) for the
+    /// transcript screen's Progress chart. Fewer than 2 entries = not enough history.
+    private(set) var overallHistory: [Double] = []
 
     private var started = false
     private let analyzer = SessionAnalyzer()
+    private let historyStore = SessionScoreHistoryStore()
+
+    /// Past sessions' overall scores (oldest -> newest), fetched once to fill the
+    /// Progress sparkline. Empty until loaded, or when there's no user / no history.
+    private var historyOveralls: [Double] = []
 
     /// Kicks off loading once. Safe to call repeatedly (e.g. from a re-run `.task`).
-    func start(videoURL: URL?, savedTranscript: Transcript?, speechType: SpeechType) {
+    func start(videoURL: URL?, savedTranscript: Transcript?, speechType: SpeechType, userID: String?) {
         guard !started else { return }
         started = true
         // Unstructured Task owned by the model, so a cancelled view `.task` doesn't
         // abort the in-flight analysis.
-        Task { await load(videoURL: videoURL, savedTranscript: savedTranscript, speechType: speechType) }
+        Task {
+            await load(videoURL: videoURL, savedTranscript: savedTranscript,
+                       speechType: speechType, userID: userID)
+        }
     }
 
-    private func load(videoURL: URL?, savedTranscript: Transcript?, speechType: SpeechType) async {
+    private func load(
+        videoURL: URL?,
+        savedTranscript: Transcript?,
+        speechType: SpeechType,
+        userID: String?
+    ) async {
+        // Pull progress history first so the sparkline is populated on the first paint.
+        if let userID {
+            let scores = (try? await historyStore.history(forUserID: userID)) ?? []
+            historyOveralls = scores.map(Self.overall(of:))
+        }
+
         // Offline-safe scores first, so the screen isn't empty. Scoring is pure CPU,
         // so run it off the main actor to keep the transition smooth.
         if let savedTranscript {
@@ -84,6 +110,31 @@ final class SessionReviewModel {
     private func apply(_ result: SessionAnalyzer.Result, speechType: SpeechType) {
         transcript = result.transcript
         report = result.report
-        feedback = .make(result, speechType: speechType)
+        overallHistory = historyOveralls + [Double(result.overall)]
+        feedback = .make(result, speechType: speechType, trend: trend(currentOverall: result.overall))
+    }
+
+    /// Builds the sparkline series from past sessions plus this one, with the change
+    /// vs the previous session. Returns nil when there's nothing to compare against,
+    /// so `make` falls back to its flat placeholder.
+    private func trend(currentOverall: Int) -> SessionFeedback.ProgressTrend? {
+        let series = historyOveralls + [Double(currentOverall)]
+        guard series.count >= 2 else { return nil }
+
+        let recent = Array(series.suffix(7))
+        let last = recent[recent.count - 1]
+        let previous = recent[recent.count - 2]
+        let percent = previous > 0 ? Int(((last - previous) / previous * 100).rounded()) : 0
+        return .init(
+            recentScores: recent,
+            progressChange: percent,
+            pointsChange: Int((last - previous).rounded())
+        )
+    }
+
+    /// A single comparable score for a past session: the average of its four skills.
+    private static func overall(of score: SessionSkillScore) -> Double {
+        Double(score.content.score + score.engagement.score
+               + score.clarity.score + score.confidence.score) / 4
     }
 }

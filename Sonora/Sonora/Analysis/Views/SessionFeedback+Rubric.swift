@@ -10,6 +10,14 @@ import SwiftUI
 
 extension SessionFeedback {
 
+    /// Real progress data pulled from past sessions, used to fill the sparkline and
+    /// the "points vs last session" line. Nil when there's no history to compare to.
+    struct ProgressTrend {
+        let recentScores: [Double]   // oldest -> newest, ends on the current session
+        let progressChange: Int      // percent change vs the previous session
+        let pointsChange: Int        // absolute overall change vs the previous session
+    }
+
     /// Shown while the pipelines are still running.
     static let loading = SessionFeedback(
         sessionType: "Session",
@@ -26,7 +34,11 @@ extension SessionFeedback {
     /// Builds screen-4 display data from an analysis result. Shows the four
     /// rubric categories as the skill bars; Content reads "Not scored yet" because
     /// it needs the LLM layer.
-    static func make(_ result: SessionAnalyzer.Result, speechType: SpeechType) -> SessionFeedback {
+    static func make(
+        _ result: SessionAnalyzer.Result,
+        speechType: SpeechType,
+        trend: ProgressTrend? = nil
+    ) -> SessionFeedback {
         let scores = result.report.scores
         let skills = [
             categoryBar("Speaking clarity", scores.clarity),
@@ -52,13 +64,13 @@ extension SessionFeedback {
             sessionType: speechType.rawValue.capitalized,
             duration: duration.asSpoken,
             overallScore: result.overall,
-            pointsChange: 0,
+            pointsChange: trend?.pointsChange ?? 0,
             skills: skills,
             timeline: [TimelineSegment(start: 0, end: 1, color: Theme.blueLight)],
             moment: moment,
-            // No session history yet, so the Progress sparkline is a flat placeholder.
-            recentScores: Array(repeating: Double(result.overall), count: 6),
-            progressChange: 0
+            // Real history when we have it; otherwise a flat placeholder at the current score.
+            recentScores: trend?.recentScores ?? Array(repeating: Double(result.overall), count: 6),
+            progressChange: trend?.progressChange ?? 0
         )
     }
 
