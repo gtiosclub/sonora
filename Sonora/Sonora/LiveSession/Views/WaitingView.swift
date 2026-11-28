@@ -135,9 +135,9 @@ struct WaitingView: View {
             pendingCandidateUpdate = candidates
             return
         }
-
+        
         guard !candidates.isEmpty else {
-            if !hasPromptedForEmptyQueue {
+            if hasReachedDeadline && !hasPromptedForEmptyQueue {
                 hasPromptedForEmptyQueue = true
                 showAIPrompt = true
             }
@@ -166,7 +166,10 @@ struct WaitingView: View {
 
                 guard isWaiting else { return }
                 if latestCandidates.isEmpty {
-                    showAIPrompt = true
+                    if !hasPromptedForEmptyQueue {
+                            hasPromptedForEmptyQueue = true
+                            showAIPrompt = true
+                    }
                     return
                 }
 
