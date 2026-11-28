@@ -8,6 +8,8 @@
 import SwiftUI
 
 struct DrillDetailView: View {
+    @Environment(AuthManager.self) private var auth
+
     /// The past session the drill came from. nil for a starter drill.
     let session: Session?
     /// Set for a starter drill: "Get a different drill" moves to the mode's next starter drill.
@@ -22,6 +24,11 @@ struct DrillDetailView: View {
     /// rawValues of every drill shown on this screen, so a new one is never a repeat.
     @State private var shownDrills: Set<String>
     @State private var isFindingAnother = false
+    @State private var isCompleting = false
+    @State private var completion: DrillCompletionService.Outcome?
+    @State private var completionError: String?
+
+    private var mode: Session.Mode? { session?.mode ?? starterMode }
 
     init(
         session: Session? = nil,
@@ -85,6 +92,36 @@ struct DrillDetailView: View {
                     }
                     .buttonStyle(DrillPrimaryButtonStyle())
 
+                    if let completion {
+                        completionCard(completion)
+                    } else {
+                        // Stand-in until recording is built: finishing a recording
+                        // should call the same complete() instead.
+                        Button {
+                            Task { await completeDrill() }
+                        } label: {
+                            if isCompleting {
+                                ProgressView().tint(HomeColor.purple)
+                            } else {
+                                Label("Mark drill as done", systemImage: "checkmark.circle")
+                            }
+                        }
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(HomeColor.purple)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(.white, in: RoundedRectangle(cornerRadius: 18))
+                        .overlay(RoundedRectangle(cornerRadius: 18).stroke(HomeColor.purple, lineWidth: 1.5))
+                        .disabled(isCompleting || mode == nil)
+                    }
+
+                    if let completionError {
+                        Text(completionError)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                            .multilineTextAlignment(.center)
+                    }
+
                     Button {
                         Task { await getDifferentDrill() }
                     } label: {
@@ -99,7 +136,7 @@ struct DrillDetailView: View {
                     }
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(HomeColor.purple)
-                    .disabled(isFindingAnother)
+                    .disabled(isFindingAnother || isCompleting)
                 }
                 .padding(.top, 4)
             }
@@ -110,7 +147,55 @@ struct DrillDetailView: View {
         .toolbar(.hidden, for: .navigationBar)
     }
 
+    private func completionCard(_ outcome: DrillCompletionService.Outcome) -> some View {
+        let streak = outcome.streak
+        var details = ["+\(outcome.xp) XP", "\(streak.streak)-day streak"]
+        if streak.usedFreeze { details.append("used a streak freeze") }
+        return HStack(spacing: 12) {
+            Image(systemName: "checkmark.seal.fill")
+                .font(.title2)
+                .foregroundStyle(HomeColor.olive)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Drill complete!")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(HomeColor.purple)
+                Text(details.joined(separator: " · "))
+                    .font(.caption)
+                    .foregroundStyle(HomeColor.inactive)
+            }
+            Spacer(minLength: 0)
+        }
+        .drillCard()
+    }
+
+    private func completeDrill() async {
+        guard let userId = auth.userID else {
+            completionError = "Sign in to save your drill."
+            return
+        }
+        guard let mode else { return }
+        isCompleting = true
+        completionError = nil
+        defer { isCompleting = false }
+        do {
+            completion = try await DrillCompletionService.complete(
+                userId: userId,
+                mode: mode,
+                kind: drill,
+                prompt: session?.displayPrompt ?? prompt ?? "",
+                coachNote: drillText,
+                sourceSession: session
+            )
+            await auth.refreshCurrentUser() // shows the new streak elsewhere in the app
+        } catch {
+            print("Completing drill failed: \(error)")
+            completionError = "Couldn't save your drill. Try again."
+        }
+    }
+
     private func getDifferentDrill() async {
+        completion = nil
+        completionError = nil
         if let session {
             // Generated drill: ask again for this session, skipping drills already shown.
             // Once every drill in the mode has been shown, start over (minus the current one).
@@ -145,6 +230,7 @@ struct DrillDetailView: View {
             drillText: "Your argument didn't fully wrap up your stance. You should try delivering a concise closing statement for your side."
         )
     }
+    .environment(AuthManager())
 }
 
 #Preview("Starter drill") {
@@ -158,4 +244,5 @@ struct DrillDetailView: View {
             drillText: starter.coachNote
         )
     }
+    .environment(AuthManager())
 }

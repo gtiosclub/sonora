@@ -32,13 +32,15 @@ struct Drill: Identifiable, Equatable, Codable {
     var improvement: Int
     var difficulty: String
     
-    //notate which session it's from
-    var sourceSession: Session
+    //notate which session it's from (nil for a starter drill)
+    var sourceSession: Session?
     var topic: Topics?
     var prompt: String
     
     
     var taskType: DrillTaskType?
+    /// rawValue of the drill type for any mode (DrillTaskType, InterviewDrillType, PresentationDrillType)
+    var drillKind: String? = nil
     
 
 }

@@ -64,6 +64,14 @@ final class AuthManager {
         currentUser = newUser
     }
 
+    /// Re-reads the signed-in user's doc, e.g. after a drill changes their streak.
+    func refreshCurrentUser() async {
+        guard let userID,
+              let user = try? await UserService.fetch(userID: userID),
+              self.userID == userID else { return }
+        currentUser = user
+    }
+
     func signOut() throws {
         try Auth.auth().signOut() // listener clears userID + currentUser
     }
@@ -73,8 +81,14 @@ final class AuthManager {
             guard var user = try await UserService.fetch(userID: userID) else { return }
             guard self.userID == userID else { return } // signed out while loading
             user.lastLogin = Date()
+            // A missed day (without a streak freeze) resets the streak.
+            let savedStreak = user.streak
+            user.checkStreak()
             currentUser = user
             try await UserService.updateLastLogin(userID: userID, date: user.lastLogin)
+            if user.streak != savedStreak {
+                try await UserService.updateStreak(userID: userID, streak: user.streak)
+            }
             // Backfills search keys for accounts made before they existed.
             try await UserService.updateSearchKeys(for: user)
         } catch {
