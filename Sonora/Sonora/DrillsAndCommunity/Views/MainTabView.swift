@@ -11,9 +11,9 @@ import SwiftUI
 struct MainTabView: View {
     @Environment(AuthManager.self) private var auth
     @State private var tab = Tab.home
-    // One shared instance so friend state survives tab switches.
-    // Swap for the Firebase FriendshipService once it conforms to FriendshipServicing.
-    @State private var friendshipService = MockFriendshipService()
+    // Real friends from Firestore (FriendshipService+Servicing.swift).
+    // MockFriendshipService is still there for previews.
+    @State private var friendshipService: any FriendshipServicing = FriendshipService()
 
     enum Tab: String, CaseIterable {
         case home = "Home", practice = "Practice", community = "Community", profile = "Profile"
