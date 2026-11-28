@@ -55,11 +55,27 @@ final class AuthManager {
         let db = Firestore.firestore()
         let batch = db.batch()
         try batch.setData(from: newUser, forDocument: db.collection("Users").document(uid))
+        batch.setData(UserService.searchKeys(username: username, email: email),
+                      forDocument: db.collection("Users").document(uid), merge: true)
         try batch.setData(from: newSkillProfile, forDocument: db.collection("SkillProfile").document(uid))
         try batch.setData(from: newPreferenceProfile, forDocument: db.collection("PreferencesProfile").document(uid))
+        batch.setData([
+            "id": uid, "username": username, "fullName": "", "email": email,
+            "phoneNumber": "", "bio": "", "totalSessions": 0, "totalDrills": 0,
+            "totalSpeakingSeconds": 0, "masteredTopics": [String](),
+            "challengingTopics": [String](), "modes": [String]()
+        ], forDocument: db.collection("Users").document(uid), merge: true) // profile fields, same doc as the account
         try await batch.commit()
 
         currentUser = newUser
+    }
+
+    /// Re-reads the signed-in user's doc, e.g. after a drill changes their streak.
+    func refreshCurrentUser() async {
+        guard let userID,
+              let user = try? await UserService.fetch(userID: userID),
+              self.userID == userID else { return }
+        currentUser = user
     }
 
     func signOut() throws {
@@ -70,9 +86,16 @@ final class AuthManager {
         do {
             guard var user = try await UserService.fetch(userID: userID) else { return }
             guard self.userID == userID else { return } // signed out while loading
+            let previousStreak = user.streak
+            user.checkStreak()
             user.lastLogin = Date()
             currentUser = user
             try await UserService.updateLastLogin(userID: userID, date: user.lastLogin)
+            if user.streak != previousStreak {
+                try await UserService.updateStreak(userID: userID, streak: user.streak)
+            }
+            // Backfills search keys for accounts made before they existed.
+            try await UserService.updateSearchKeys(for: user)
         } catch {
             print("Failed to load user: \(error.localizedDescription)")
         }

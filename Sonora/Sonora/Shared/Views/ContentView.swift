@@ -34,19 +34,38 @@ struct ContentView: View {
                 NavigationLink(destination: SkillProfileTestView()) {
                     Text("Go to SkillProfile Test View")
                 }
-
+                NavigationLink(destination: PreferenceProfileTestView()) {
+                    Text("Go to PreferenceProfile Test View")
+                }
                 NavigationLink(destination: DrillsCommunityTestView()) {
                     Text("Go to Drills & Community Test View")
                 }
 
-//                NavigationLink(destination: PairingSetupView()) {
-//                    Text("Go to Live Session Pairing View")
-//                }
-                Button("Go to Live Session Pairing View") { showPairing = true }
+                NavigationLink(destination: ProfileView(
+                    viewModel: ProfileViewModel(profile: exampleUserProfile, streak: 5),
+                    friendshipService: MockFriendshipService()
+                )) {
+                    Text("Go to Profile View")
+                }
+                NavigationLink(destination: FriendshipTestView()) {
+                    Text("Go to Friendship Test View")
+                }
+                NavigationLink(destination: AchievementTestView()) {
+                    Text("Go to Streak Badge Test View")
+                }
+
+                Button("Go to Live Session Pairing View") {
+                    showPairing = true
+                }
+
+                NavigationLink(destination: SessionHistoryView()) {
+                    Text("Go to Recent Sessions")
+                }
 
                 NavigationLink(destination: SessionReviewView(
                     videoURL: Bundle.main.url(forResource: "sample_presentation", withExtension: "mov"),
-                    savedTranscript: Self.savedDemoTranscript
+                    savedTranscript: Self.savedDemoTranscript,
+                    userID: auth.userID
                 )) {
                     Text("Go to Analysis Feedback View")
                 }
@@ -55,7 +74,6 @@ struct ContentView: View {
         .fullScreenCover(isPresented: $showPairing) {
             PairingSetupView()
         }
-        .padding()
     }
 
     /// Offline fallback transcript for the Analysis demo flow.

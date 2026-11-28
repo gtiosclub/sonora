@@ -29,25 +29,30 @@ struct User: Codable, Equatable, Identifiable {
     // MARK: FOR STREAK LOGIC
     var lastDrillDate: Date?
     
-    mutating func checkStreak() {
+    /// Resets the streak when it has lapsed. Call when the app opens.
+    /// A streak survives a missed day if a streak freeze is left (StreakService uses it
+    /// on the next drill); two or more missed days always reset it.
+    mutating func checkStreak(now: Date = Date()) {
         guard let lastDrillDate = lastDrillDate else {
             streak = 0
             return
         }
 
-        let calendar = Calendar.current
-        let today = calendar.startOfDay(for: Date())
-        let lastDrillDay = calendar.startOfDay(for: lastDrillDate)
+        let daysSinceLastDrill = User.daysBetween(lastDrillDate, now)
+        let allowedGap = streakFreezes > 0 ? 2 : 1
 
-        let daysSinceLastDrill = calendar.dateComponents(
-            [.day],
-            from: lastDrillDay,
-            to: today
-        ).day ?? 0
-
-        if daysSinceLastDrill > 1 {
+        if daysSinceLastDrill > allowedGap {
             streak = 0
         }
+    }
+
+    /// Whole calendar days between two dates in the device's time zone (yesterday -> today = 1).
+    nonisolated static func daysBetween(_ start: Date, _ end: Date, calendar: Calendar = .current) -> Int {
+        calendar.dateComponents(
+            [.day],
+            from: calendar.startOfDay(for: start),
+            to: calendar.startOfDay(for: end)
+        ).day ?? 0
     }
 }
 
