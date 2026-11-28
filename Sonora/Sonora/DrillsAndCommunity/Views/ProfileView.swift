@@ -15,6 +15,7 @@ struct ProfileView: View {
     @State private var showNotifications = false
     @State private var showFriends = false
     @State private var pendingRequests = 0
+    @State private var profilePhoto: UIImage?
 
     init(viewModel: ProfileViewModel, friendshipService: FriendshipServicing) {
         _viewModel = StateObject(wrappedValue: viewModel)
@@ -44,11 +45,50 @@ struct ProfileView: View {
 
                 ProfileBody(
                     data: displayData,
+                    photo: profilePhoto,
                     onFriendsTapped: { showFriends = true },
                     onAddMastered: { viewModel.addMasteredTopicTapped() },
                     onAddChallenging: { viewModel.addChallengingTopicTapped() },
                     onViewProgress: { viewModel.viewProgressTapped() }
                 ) { }
+
+                if !viewModel.skillAverages.isEmpty {
+                    ProfileSection(title: "Skill Averages:") {
+                        VStack(spacing: 10) {
+                            ForEach(viewModel.skillAverages, id: \.name) { skill in
+                                HStack(spacing: 10) {
+                                    Text(skill.name)
+                                        .font(.caption.weight(.medium))
+                                        .frame(width: 90, alignment: .leading)
+                                    GeometryReader { geo in
+                                        ZStack(alignment: .leading) {
+                                            RoundedRectangle(cornerRadius: 4)
+                                                .fill(ProfilePalette.lavender.opacity(0.3))
+                                            RoundedRectangle(cornerRadius: 4)
+                                                .fill(ProfilePalette.calmGreen)
+                                                .frame(width: geo.size.width * CGFloat(skill.score) / 100)
+                                        }
+                                    }
+                                    .frame(height: 14)
+                                    Text("\(skill.score)")
+                                        .font(.caption.weight(.bold))
+                                        .frame(width: 30, alignment: .trailing)
+                                }
+                            }
+                            HStack {
+                                Spacer()
+                                Text("Overall: \(viewModel.overallScore)")
+                                    .font(.footnote.weight(.bold))
+                                    .foregroundStyle(ProfilePalette.deepPlum)
+                            }
+                        }
+                        .padding(12)
+                        .foregroundStyle(ProfilePalette.deepPlum)
+                        .background(RoundedRectangle(cornerRadius: 16).fill(ProfilePalette.cardFill))
+                        .overlay(RoundedRectangle(cornerRadius: 16)
+                            .strokeBorder(ProfilePalette.lavender, lineWidth: 1))
+                    }
+                }
 
                 ProfileSection(title: "Badges:") {
                     ForEach([AchievementDefinition.Category.drills, .sessions], id: \.self) { category in
@@ -104,11 +144,15 @@ struct ProfileView: View {
             await viewModel.load()
             await viewModel.loadFriendCount()
             await loadPending()
+            profilePhoto = ProfilePhotoStore.load(for: viewModel.profile.id)
         }
         .refreshable {
             await viewModel.load()
             await viewModel.loadFriendCount()
             await loadPending()
+        }
+        .onChange(of: viewModel.showEditProfile) { _, showing in
+            if !showing { profilePhoto = ProfilePhotoStore.load(for: viewModel.profile.id) }
         }
     }
 
@@ -120,7 +164,8 @@ struct ProfileView: View {
             drills: viewModel.drillsText,
             sessions: viewModel.sessionsText,
             friends: viewModel.friendsText,
-            speakingTime: viewModel.speakingTimeText,
+            level: viewModel.levelText,
+            xpProgress: viewModel.xpProgressText,
             streak: viewModel.streakText,
             bio: viewModel.bio,
             mastered: viewModel.masteredTopics,

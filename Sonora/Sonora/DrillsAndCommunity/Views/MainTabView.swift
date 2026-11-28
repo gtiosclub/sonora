@@ -36,10 +36,13 @@ struct MainTabView: View {
             case .practice:
                 ContentView() // existing practice + test links screen
             case .progress:
-                NavigationStack { SpeakingProgressView(viewModel: SpeakingProgressViewModel()) }
+                NavigationStack { SpeakingProgressView(viewModel: SpeakingProgressViewModel(userId: auth.userID)) }
             case .profile:
                 NavigationStack {
-                    ProfileView(viewModel: ProfileViewModel(profile: exampleUserProfile, streak: auth.currentUser?.streak ?? 0),
+                    ProfileView(viewModel: ProfileViewModel(
+                                    profile: initialProfile,
+                                    streak: auth.currentUser?.streak ?? 0,
+                                    repository: FirestoreProfileRepository()),
                                 friendshipService: friendshipService)
                 }
             }
@@ -47,25 +50,34 @@ struct MainTabView: View {
         .safeAreaInset(edge: .bottom) { tabBar }
     }
 
+    private var initialProfile: UserProfile {
+        guard let user = auth.currentUser else { return exampleUserProfile }
+        return UserProfile(
+            id: user.userId, fullName: "", username: user.username,
+            email: user.email, phoneNumber: "", bio: "",
+            totalSessions: 0, totalSpeakingSeconds: 0,
+            masteredTopics: [], challengingTopics: [], modes: [])
+    }
+
     private var tabBar: some View {
         HStack {
             ForEach(Tab.allCases, id: \.self) { item in
                 Button { tab = item } label: {
-                    VStack(spacing: 6) {
+                    VStack(spacing: 3) {
                         Image(systemName: item.icon)
-                            .font(.title2)
-                            .frame(height: 28)
+                            .font(.body)
+                            .frame(height: 20)
                         Text(item.rawValue)
-                            .font(.caption)
+                            .font(.caption2)
                     }
                     .foregroundStyle(tab == item ? HomeColor.olive : HomeColor.inactive)
                     .frame(maxWidth: .infinity)
                 }
             }
         }
-        .padding(.vertical, 12)
-        .background(Color(hex: 0xF4F2EC), in: RoundedRectangle(cornerRadius: 28))
-        .overlay(RoundedRectangle(cornerRadius: 28).stroke(HomeColor.border.opacity(0.6)))
+        .padding(.vertical, 6)
+        .background(Color(hex: 0xF4F2EC), in: RoundedRectangle(cornerRadius: 24))
+        .overlay(RoundedRectangle(cornerRadius: 24).stroke(HomeColor.border.opacity(0.6)))
         .padding(.horizontal, 14)
     }
 }

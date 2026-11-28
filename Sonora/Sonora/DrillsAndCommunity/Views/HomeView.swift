@@ -77,11 +77,9 @@ struct HomeView: View {
     }
 
     private var statPills: some View {
-        let confidence = viewModel.skillProfile.map { "\($0.confidence.score)" } ?? "–"
-        return ScrollView(.horizontal, showsIndicators: false) {
+        ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 pill("🔥 \(auth.currentUser?.streak ?? 0) day streak", HomeColor.yellow)
-                pill("🌿 \(confidence) confidence", HomeColor.olive)
                 pill("⚡ \(viewModel.progress?.completedSessions ?? 0) sessions", HomeColor.lavender)
             }
         }
@@ -149,7 +147,7 @@ struct HomeView: View {
                 quickStartCard("Live Pairing", icon: "person.2", tint: Color(hex: 0x5B5FC0), fill: Color(hex: 0xEEF2FC))
             }
             NavigationLink {
-                SpeakingProgressView(viewModel: SpeakingProgressViewModel())
+                SpeakingProgressView(viewModel: SpeakingProgressViewModel(userId: auth.userID))
             } label: {
                 quickStartCard("Deltas", icon: "chart.bar.fill", tint: Color(hex: 0x9A6BCB), fill: Color(hex: 0xF2EDF8))
             }
@@ -205,15 +203,16 @@ struct HomeView: View {
     // MARK: Progress
 
     private var progressCards: some View {
-        HStack(alignment: .top, spacing: 14) {
+        let best = viewModel.strongestSkill
+        return HStack(alignment: .top, spacing: 14) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Confidence")
+                Text(best?.name ?? "Top Skill")
                     .font(.system(size: 14))
                     .foregroundStyle(HomeColor.purple)
-                Text(viewModel.skillProfile.map { "\($0.confidence.score)" } ?? "–")
+                Text(best.map { "\($0.score)" } ?? "–")
                     .font(.system(size: 24, weight: .bold))
                     .foregroundStyle(HomeColor.text)
-                HomeProgressBar(score: viewModel.skillProfile?.confidence.score ?? 0, color: HomeColor.olive)
+                HomeProgressBar(score: best?.score ?? 0, color: HomeColor.olive)
             }
             .homeCard()
 

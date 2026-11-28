@@ -59,6 +59,15 @@ struct DrillDetailView: View {
                     .padding(.top, 20)
                     .padding(.bottom, 12)
 
+                HStack(spacing: 6) {
+                    Image(systemName: "star.fill")
+                        .foregroundStyle(SonoraColor.accent)
+                    Text("~\(XPService.drillXP(improvement: 0))+ XP")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(SonoraColor.textSecondary)
+                }
+                .padding(.bottom, 8)
+
                 Button {
                 } label: {
                     Label("Start recording", systemImage: "record.circle")

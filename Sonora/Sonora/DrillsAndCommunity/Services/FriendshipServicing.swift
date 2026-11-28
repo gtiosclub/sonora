@@ -132,31 +132,31 @@ actor MockFriendshipService: FriendshipServicing {
 
     private static func makeUsers() -> [String: MockUser] {
         func user(_ id: String, _ username: String, _ name: String, _ pronouns: String,
-                  drills: String, sessions: String, friends: String, time: String, streak: String,
+                  drills: String, sessions: String, friends: String, level: String, xp: String, streak: String,
                   bio: String, mastered: [String], challenging: [String]) -> (String, MockUser) {
             let initials = FriendSummary(id: id, username: username, displayName: name).initials
             return (id, MockUser(username: username, profile: ProfileDisplayData(
                 userId: id, displayName: name, pronouns: pronouns, initials: initials,
                 drills: drills, sessions: sessions, friends: friends,
-                speakingTime: time, streak: streak, bio: bio,
+                level: level, xpProgress: xp, streak: streak, bio: bio,
                 mastered: mastered, challenging: challenging)))
         }
 
         return Dictionary(uniqueKeysWithValues: [
             user("1", "joeshmow", "Joe Shmow", "Ze/Zir",
-                 drills: "12", sessions: "40", friends: "90", time: "3.5h", streak: "5 Days",
+                 drills: "12", sessions: "40", friends: "90", level: "T3 L2", xp: "120/350", streak: "5 Days",
                  bio: "I eat a lot of food and I like to talk a lot. Please be friends with me.",
                  mastered: ["Fluency", "Clarity", "Engaging"], challenging: ["Confidence"]),
             user("2", "ada", "Ada Lovelace", "She/Her",
-                 drills: "30", sessions: "58", friends: "12", time: "9.2h", streak: "21 Days",
+                 drills: "30", sessions: "58", friends: "12", level: "T4 L5", xp: "80/350", streak: "21 Days",
                  bio: "Poetical science enthusiast. Practicing keynote talks about machines.",
                  mastered: ["Content", "Clarity"], challenging: ["Confidence", "Engaging"]),
             user("3", "sam_t", "Sam Torres", "He/Him",
-                 drills: "4", sessions: "9", friends: "7", time: "45m", streak: "2 Days",
+                 drills: "4", sessions: "9", friends: "7", level: "T1 L4", xp: "50/175", streak: "2 Days",
                  bio: "Prepping for my first conference talk. Be nice!",
                  mastered: ["Fluency"], challenging: ["Content"]),
             user("4", "maya_p", "Maya Patel", "She/Her",
-                 drills: "18", sessions: "27", friends: "33", time: "5.1h", streak: "9 Days",
+                 drills: "18", sessions: "27", friends: "33", level: "T2 L8", xp: "200/263", streak: "9 Days",
                  bio: "Debate club captain. Always up for a speaking buddy.",
                  mastered: ["Engaging", "Confidence"], challenging: ["Clarity"])
         ])

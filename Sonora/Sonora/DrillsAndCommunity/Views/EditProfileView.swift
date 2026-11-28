@@ -7,10 +7,14 @@
 //  VIEW: layout only. Reached from the pencil on Profile AND from Settings > Edit Profile.
 
 import SwiftUI
+import PhotosUI
 
 struct EditProfileView: View {
     @StateObject private var viewModel: EditProfileViewModel
     @Environment(\.dismiss) private var dismiss
+
+    @State private var selectedItem: PhotosPickerItem?
+    @State private var profilePhoto: UIImage?
 
     private let pronounOptions = ["She/Her", "He/Him", "They/Them"]
 
@@ -87,8 +91,8 @@ struct EditProfileView: View {
 
     private var avatar: some View {
         ZStack(alignment: .bottomTrailing) {
-            ProfileAvatar(initials: viewModel.initials)
-            Button { viewModel.changePhotoTapped() } label: {
+            ProfileAvatar(initials: viewModel.initials, photo: profilePhoto)
+            PhotosPicker(selection: $selectedItem, matching: .images) {
                 Image(systemName: "pencil")
                     .font(.headline.weight(.bold))
                     .foregroundStyle(ProfilePalette.deepPlum)
@@ -98,6 +102,16 @@ struct EditProfileView: View {
             }
             .accessibilityLabel("Change photo")
             .offset(x: -6, y: -6)
+        }
+        .onAppear { profilePhoto = ProfilePhotoStore.load(for: viewModel.userId) }
+        .onChange(of: selectedItem) { _, item in
+            Task {
+                guard let item,
+                      let data = try? await item.loadTransferable(type: Data.self),
+                      let image = UIImage(data: data) else { return }
+                profilePhoto = image
+                ProfilePhotoStore.save(image, for: viewModel.userId)
+            }
         }
     }
 
