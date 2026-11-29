@@ -20,8 +20,9 @@ struct LiveSessionView: View {
             : (opponent?.username ?? "your partner")
     }
     
-    @StateObject private var agoraManager = AgoraManager()
+    @ObservedObject private var agoraManager = AgoraManager.shared
     @Environment(\.dismiss) private var dismiss
+    @State private var hasStarted = false
     @State private var isEnding = false
     @State private var sessionListener: ListenerRegistration?   // import FirebaseFirestore
     @State private var showFeedback = false
@@ -104,70 +105,47 @@ struct LiveSessionView: View {
                 opponent = try? await UserService.fetch(userID: id)
             }
         }
-        .onAppear {
+        .task {
+            guard !hasStarted else { return }
+            hasStarted = true
+            guard await AgoraManager.requestPermissions() else { dismiss(); return }
+
             agoraManager.joinChannel(
                 channelName: channelName,
                 record: session.participants.first == auth.userID
             )
-            sessionListener = listenToSession(sessionId: session.id) { result in
+            if sessionListener == nil {
+                sessionListener = listenToSession(sessionId: session.id) { result in
                     if case .success(let updated) = result, updated.status == .completed {
                         Task { await wrapUp(markComplete: false) }
                     }
                 }
+            }
         }
         .onDisappear {
             agoraManager.leaveChannel()
             sessionListener?.remove()
+            sessionListener = nil
         }
+       
         .navigationBarBackButtonHidden(true)
     }
     
     private func wrapUp(markComplete: Bool) async {
         guard !isEnding else { return }
         isEnding = true
+        let sessionID = session.id
 
-        let files = await agoraManager.stopRecording()    // stop before leaving
-        print("REC files:", files.local?.path ?? "nil", files.remote?.path ?? "nil")
-        for f in [files.local, files.remote].compactMap({ $0 }) {
-            let size = (try? FileManager.default.attributesOfItem(atPath: f.path)[.size]) ?? "missing"
-            print("REC size:", f.lastPathComponent, size)
-        }
+        let files = await agoraManager.stopRecording()     // stop before leaving
         agoraManager.leaveChannel()
-        if markComplete { try? await completeSession(sessionID: session.id) }
+        if markComplete { try? await completeSession(sessionID: sessionID) }
 
-        var paths: [String: String] = [:]
-        do {
-            if let f = files.local, let me = auth.userID {
-                let p = "\(session.id)/\(me).mp4"
-                try await RecordingUploader.upload(file: f, path: p)
-                paths["videos.\(me)"] = p
-            }
-            if let f = files.remote, let other = opponentID {
-                let p = "\(session.id)/\(other).mp4"
-                try await RecordingUploader.upload(file: f, path: p)
-                paths["videos.\(other)"] = p
-            }
-            if !paths.isEmpty {
-                try await Firestore.firestore().collection("Sessions")
-                    .document(session.id).updateData(paths)
-            }
-        } catch {
-            print("Recording upload failed:", error)
-        }
+        // merge + upload runs in the background; the user doesn't wait for it
+        Task.detached { await RecordingFinisher.finish(files: files, sessionID: sessionID,         myID: auth.userID,
+                                                       opponentID: opponentID) }
         presentFeedback()
     }
-//    private func endSession() async {
-//        guard !isEnding else { return }
-//        isEnding = true
-//        agoraManager.leaveChannel()
-//        do {
-//            try await completeSession(sessionID: session.id)
-//        } catch {
-//            print("completeSession failed:", error)
-//        }
-//        presentFeedback()
-//    }
-//    
+
     private func presentFeedback() {
         if session.opponentType == .human {
             showFeedback = true

@@ -331,6 +331,15 @@ struct WaitingView: View {
             Task { @MainActor in
                 switch result {
                 case .success(let sessions):
+                    let live = sessions.filter { $0.status == .pending || $0.status == .active }
+                    if live.isEmpty,
+                       let ended = sessions.max(by: { $0.createdAt < $1.createdAt }),
+                       [.completed, .declined, .deleted].contains(ended.status),
+                       ended.id != routedSessionId {
+                        routedSessionId = ended.id
+                        leaveQueue()        // our queue entry was consumed by that match, so nothing is left to wait for
+                        return
+                    }
                     guard let session = sessions
                         .filter({ $0.status == .pending || $0.status == .active })
                         .max(by: { $0.createdAt < $1.createdAt }),

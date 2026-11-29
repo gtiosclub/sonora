@@ -19,7 +19,12 @@ func acceptSession(userId: String, sessionID: String) async throws {
         guard let data = snap.data(),
               let participants = data["participants"] as? [String],
               participants.contains(userId),
-              (data["status"] as? String) == "pending" else { return nil }
+              (data["status"] as? String) == "pending" else {
+            errorPointer?.pointee = NSError(
+                domain: "Sonora", code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "This session is no longer available."])
+            return nil
+        }
 
         var accepted = data["acceptedBy"] as? [String] ?? []
         if !accepted.contains(userId) { accepted.append(userId) }
@@ -450,7 +455,9 @@ func decodeSession(_ document: DocumentSnapshot) throws -> Session {
         summary: data["summary"] as? String,
         prompt: data["prompt"] as? String,
         analysis: data["analysis"] as? String,
-        scores: data["scores"] as? [Int]
+        scores: data["scores"] as? [Int],
+        video: data["video"] as? String, 
+        videos: data["videos"] as? [String]
     )
 }
 

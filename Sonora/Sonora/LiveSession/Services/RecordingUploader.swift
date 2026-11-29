@@ -1,4 +1,5 @@
 import Foundation
+import FirebaseFirestore
 
 enum RecordingUploader {
     private static let baseURL = "https://vqcjatmifidqyajctsrg.supabase.co"
@@ -19,12 +20,64 @@ enum RecordingUploader {
         request.httpMethod = "POST"
         request.setValue(key, forHTTPHeaderField: "apikey")
         request.setValue("video/mp4", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 120
 
         let (data, response) = try await URLSession.shared.upload(for: request, fromFile: file)
         let status = (response as? HTTPURLResponse)?.statusCode ?? -1
         guard (200..<300).contains(status) else {
             throw UploadError(status: status, body: String(data: data, encoding: .utf8) ?? "")
         }
-        try? FileManager.default.removeItem(at: file)
+    }
+}
+
+enum RecordingFinisher {
+    static func finish(files: RecordedFiles, sessionID: String,
+                       myID: String?, opponentID: String?) async {
+        let merged = FileManager.default.temporaryDirectory
+            .appendingPathComponent("\(sessionID)-merged.mp4")
+        defer {
+            [files.local, files.remote, merged].compactMap { $0 }
+                .forEach { try? FileManager.default.removeItem(at: $0) }
+        }
+
+        var updates: [String: String] = [:]
+
+        // 1 and 2: individual files (each upload is independent, so one failure doesn't block the rest)
+        if let f = files.local, let me = myID {
+            let path = "\(sessionID)/\(me).mp4"
+            do {
+                try await RecordingUploader.upload(file: f, path: path)
+                updates["videos.\(me)"] = path
+            } catch { print("Upload failed (me):", error) }
+        }
+        if let f = files.remote, let other = opponentID {
+            let path = "\(sessionID)/\(other).mp4"
+            do {
+                try await RecordingUploader.upload(file: f, path: path)
+                updates["videos.\(other)"] = path
+            } catch { print("Upload failed (partner):", error) }
+        }
+
+        // 3: merged file. Needs both clips, so AI sessions skip it.
+        if let l = files.local, let r = files.remote {
+            let path = "\(sessionID)/merged.mp4"
+            do {
+                try await RecordingMerger.merge(left: l, right: r,
+                                                rightOffset: files.remoteOffset, output: merged)
+                try await RecordingUploader.upload(file: merged, path: path)
+                updates["video"] = path
+            } catch { print("Merged video failed:", error) }
+        }
+
+        // for AI sessions (or a failed merge), `video` falls back to your own clip
+        if updates["video"] == nil, let me = myID, let mine = updates["videos.\(me)"] {
+            updates["video"] = mine
+        }
+
+        guard !updates.isEmpty else { return }
+        do {
+            try await Firestore.firestore().collection("Sessions")
+                .document(sessionID).updateData(updates)
+        } catch { print("Firestore update failed:", error) }
     }
 }
