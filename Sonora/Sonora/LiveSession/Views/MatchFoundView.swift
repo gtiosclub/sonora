@@ -188,6 +188,7 @@ struct MatchFoundView: View {
         .onAppear {
             hasAccepted = session.acceptedBy.contains(auth.userID ?? "")
             startListening()
+            Task { await AgoraManager.prepare() }
         }
         .onDisappear {
             sessionListener?.remove()

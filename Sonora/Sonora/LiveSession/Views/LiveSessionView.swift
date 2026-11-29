@@ -20,8 +20,9 @@ struct LiveSessionView: View {
             : (opponent?.username ?? "your partner")
     }
     
-    @StateObject private var agoraManager = AgoraManager()
+    @ObservedObject private var agoraManager = AgoraManager.shared
     @Environment(\.dismiss) private var dismiss
+    @State private var hasStarted = false
     @State private var isEnding = false
     @State private var sessionListener: ListenerRegistration?   // import FirebaseFirestore
     @State private var showFeedback = false
@@ -33,51 +34,60 @@ struct LiveSessionView: View {
 
     var body: some View {
         AppLayout {
-            VStack(alignment: .leading, spacing: 20) {
-                Text("Practice session")
-                    .font(.title2.bold())
-
-                Text("Your video")
-                    .font(.headline)
-
-                AgoraVideoView { view in
-                    agoraManager.setupLocalVideo(view: view)
+            if isEnding {
+                VStack {
+                    Spacer()
+                    ProgressView("Saving session...")
+                    Spacer()
                 }
-                .frame(height: 220)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-
-                Text("\(opponentName)'s video")
-                    .font(.headline)
-
-                if let remoteUID = agoraManager.remoteUID {
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                VStack(alignment: .leading, spacing: 20) {
+                    Text("Practice session")
+                        .font(.title2.bold())
+                    
+                    Text("Your video")
+                        .font(.headline)
+                    
                     AgoraVideoView { view in
-                        agoraManager.setupRemoteVideo(
-                            uid: remoteUID,
-                            view: view
-                        )
+                        agoraManager.setupLocalVideo(view: view)
                     }
                     .frame(height: 220)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
-                } else {
-                    Text("Waiting for \(opponentName) to join...")                        .frame(maxWidth: .infinity, minHeight: 220)
-                        .background(Color.gray.opacity(0.2))
+                    
+                    Text("\(opponentName)'s video")
+                        .font(.headline)
+                    
+                    if let remoteUID = agoraManager.remoteUID {
+                        AgoraVideoView { view in
+                            agoraManager.setupRemoteVideo(
+                                uid: remoteUID,
+                                view: view
+                            )
+                        }
+                        .frame(height: 220)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
+                    } else {
+                        Text("Waiting for \(opponentName) to join...")                        .frame(maxWidth: .infinity, minHeight: 220)
+                            .background(Color.gray.opacity(0.2))
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+                    
+                    Spacer()
+                    Button(role: .destructive) {
+                        Task  { await wrapUp(markComplete: true) }
+                    } label: {
+                        Label("End session", systemImage: "phone.down.fill")
+                            .frame(maxWidth: .infinity)
+                            .padding()
+                            .background(Color.red)
+                            .foregroundStyle(.white)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+                    .disabled(isEnding)
                 }
-
-                Spacer()
-                Button(role: .destructive) {
-                    Task { await endSession() }
-                } label: {
-                    Label("End session", systemImage: "phone.down.fill")
-                        .frame(maxWidth: .infinity)
-                        .padding()
-                        .background(Color.red)
-                        .foregroundStyle(.white)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                }
-                .disabled(isEnding)
+                .padding()
             }
-            .padding()
         }
         .navigationTitle("Session")
         .navigationBarTitleDisplayMode(.inline)
@@ -95,34 +105,47 @@ struct LiveSessionView: View {
                 opponent = try? await UserService.fetch(userID: id)
             }
         }
-        .onAppear {
+        .task {
+            guard !hasStarted else { return }
+            hasStarted = true
+            guard await AgoraManager.requestPermissions() else { dismiss(); return }
+
             agoraManager.joinChannel(
                 channelName: channelName,
+                record: session.participants.first == auth.userID
             )
-            sessionListener = listenToSession(sessionId: session.id) { result in
+            if sessionListener == nil {
+                sessionListener = listenToSession(sessionId: session.id) { result in
                     if case .success(let updated) = result, updated.status == .completed {
-                        agoraManager.leaveChannel()
-                        presentFeedback()
+                        Task { await wrapUp(markComplete: false) }
                     }
                 }
+            }
         }
         .onDisappear {
             agoraManager.leaveChannel()
             sessionListener?.remove()
+            sessionListener = nil
         }
-    }
-    private func endSession() async {
-        guard !isEnding else { return }
-        isEnding = true
-        agoraManager.leaveChannel()
-        do {
-            try await completeSession(sessionID: session.id)
-        } catch {
-            print("completeSession failed:", error)
-        }
-        presentFeedback()
+       
+        .navigationBarBackButtonHidden(true)
     }
     
+    private func wrapUp(markComplete: Bool) async {
+        guard !isEnding else { return }
+        isEnding = true
+        let sessionID = session.id
+
+        let files = await agoraManager.stopRecording()     // stop before leaving
+        agoraManager.leaveChannel()
+        if markComplete { try? await completeSession(sessionID: sessionID) }
+
+        // merge + upload runs in the background; the user doesn't wait for it
+        Task.detached { await RecordingFinisher.finish(files: files, sessionID: sessionID,         myID: auth.userID,
+                                                       opponentID: opponentID) }
+        presentFeedback()
+    }
+
     private func presentFeedback() {
         if session.opponentType == .human {
             showFeedback = true
