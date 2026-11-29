@@ -28,6 +28,7 @@ struct SonoraApp: App {
             // }
             RootView()
                 .environment(auth)
+                .preferredColorScheme(.light)
         }
     }
 }
