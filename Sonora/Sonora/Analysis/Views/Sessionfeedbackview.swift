@@ -6,7 +6,7 @@ struct SkillMetric: Identifiable {
     let id = UUID()
     let name: String
     let progress: Double          // 0...1, how full the bar is
-    let valueLabel: String        // e.g. "146 WPM", "88%"
+    let valueLabel: String        // e.g. "84", "Not scored yet"
     let barColor: Color
     let labelColor: Color
 }
@@ -19,40 +19,302 @@ struct TimelineSegment: Identifiable {
 }
 
 struct ReviewMoment {
+    let finding: Finding
     let timestamp: String         // e.g. "2:41"
     let message: String
     let position: Double          // 0...1 along the timeline
 }
 
 struct SessionFeedback {
-    let sessionType: String
-    let duration: String
+    let sessionType: String       // "Interview"
+    let duration: String          // "6 min 42 sec"
     let overallScore: Int
-    let pointsChange: Int
+    /// Change vs the previous session. Nil = no previous session to compare to.
+    let pointsChange: Int?
     let skills: [SkillMetric]
+    /// Highlighted stretch(es) on the summary timeline, around the featured moment.
     let timeline: [TimelineSegment]
-    let moment: ReviewMoment
-    let recentScores: [Double]    // oldest -> newest
-    let progressChange: Int       // percent
+    /// The moment featured on the summary. Nil = nothing flagged.
+    let moment: ReviewMoment?
+    let momentCount: Int
+    /// Overall scores, oldest -> newest, ending on this session. Fewer than 2 = no history.
+    let recentScores: [Double]
+    let progressChange: Int       // percent vs the previous session
+    var isLoading = false
 }
 
-// MARK: - Theme
+// MARK: - Screen
 
-enum Theme {
-    static let background   = Color(hex: 0xF7F8FA)
-    static let card         = Color.white
-    static let cardBorder   = Color(hex: 0xE3E6EC)
-    static let textPrimary  = Color(hex: 0x1A2233)
-    static let textSecondary = Color(hex: 0x6B7280)
-    static let track        = Color(hex: 0xE6E8EC)
+/// Session feedback summary ("session summary" frame in Figma). Pushes the
+/// transcript / moments screen from "Review Transcript" or "Review moment".
+struct SessionFeedbackView: View {
+    let feedback: SessionFeedback
+    var transcript: Transcript = Transcript(words: [])
+    var report: AnalysisReport = SpeechReportBuilder().buildReport(from: Transcript(words: []))
+    var videoURL: URL? = nil
 
-    static let blue         = Color(hex: 0x8AA4EC)
-    static let blueDark     = Color(hex: 0x6E9BEA)
-    static let blueLight    = Color(hex: 0xA9C8F2)
-    static let orange       = Color(hex: 0xE8A33D)
-    static let orangeText   = Color(hex: 0xB4581F)
-    static let yellow       = Color(hex: 0xF2CF6B)
-    static let cta          = Color(hex: 0xF0907E)
+    @State private var showTranscript = false
+    /// Moment to open the transcript screen on (Moments tab). Nil = Transcript tab.
+    @State private var openMoment: Finding?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                FeedbackHeader(
+                    title: "Session feedback",
+                    subtitle: "\(feedback.sessionType) · \(feedback.duration)"
+                )
+                overallCard
+
+                section("Skill breakdown") { skillCard }
+                section("Moments to review") { momentCard }
+                section("Progress") { progressCard }
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 8)
+            .padding(.bottom, 24)
+        }
+        .background(FeedbackColor.background.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
+        // Pinned above the home indicator; the scroll content insets itself.
+        .safeAreaInset(edge: .bottom) {
+            Button("Review Transcript") {
+                openMoment = nil
+                showTranscript = true
+            }
+            .buttonStyle(FeedbackPrimaryButtonStyle())
+            .disabled(feedback.isLoading)
+            .padding(.horizontal, 24)
+            .padding(.top, 12)
+            .padding(.bottom, 8)
+            .background(
+                LinearGradient(colors: [FeedbackColor.background.opacity(0), FeedbackColor.background],
+                               startPoint: .top, endPoint: .center)
+                    .ignoresSafeArea(edges: .bottom)
+            )
+        }
+        .navigationDestination(isPresented: $showTranscript) {
+            SessionTranscriptView(
+                transcript: transcript,
+                report: report,
+                videoURL: videoURL,
+                sessionType: feedback.sessionType,
+                durationText: feedback.duration,
+                pointsChange: feedback.pointsChange,
+                initialMoment: openMoment
+            )
+        }
+    }
+
+    // MARK: Overall
+
+    private var overallCard: some View {
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Overall score")
+                    .font(.system(size: 18, weight: .semibold))
+                Text(comparisonText)
+                    .font(.system(size: 12))
+                    .opacity(0.95)
+            }
+            Spacer(minLength: 12)
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                Text(feedback.isLoading ? "—" : "\(feedback.overallScore)")
+                    .font(.system(size: 48, weight: .bold))
+                Text("/100")
+                    .font(.system(size: 15))
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 22)
+        .frame(maxWidth: .infinity)
+        .background(FeedbackColor.olive, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Overall score \(feedback.overallScore) out of 100. \(comparisonText)")
+    }
+
+    private var comparisonText: String {
+        if feedback.isLoading { return "Analyzing your session…" }
+        let last = "from your last \(feedback.sessionType.lowercased())"
+        guard let change = feedback.pointsChange else { return "Your first scored \(feedback.sessionType.lowercased())" }
+        if change > 0 { return "↑ \(change) points \(last)" }
+        if change < 0 { return "↓ \(-change) points \(last)" }
+        return "Same score as your last \(feedback.sessionType.lowercased())"
+    }
+
+    // MARK: Skills
+
+    private var skillCard: some View {
+        VStack(spacing: 18) {
+            if feedback.skills.isEmpty {
+                Text("Scoring your session…")
+                    .font(.system(size: 14))
+                    .foregroundStyle(FeedbackColor.plumSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            ForEach(feedback.skills) { skill in
+                VStack(spacing: 8) {
+                    HStack {
+                        Text(skill.name)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(FeedbackColor.plum)
+                        Spacer()
+                        Text(skill.valueLabel)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(skill.labelColor)
+                    }
+                    FeedbackBar(progress: skill.progress, color: skill.barColor)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .feedbackCard()
+    }
+
+    // MARK: Moments
+
+    private var momentCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("TIMELINE")
+                Spacer()
+                if feedback.momentCount > 1 {
+                    Text("\(feedback.momentCount) moments")
+                }
+            }
+            .font(.system(size: 11, weight: .medium))
+            .tracking(0.5)
+            .foregroundStyle(FeedbackColor.plumSecondary)
+
+            SummaryTimeline(segments: feedback.timeline, markerPosition: feedback.moment?.position)
+                .frame(height: 12)
+
+            if let moment = feedback.moment {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(moment.timestamp)
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(FeedbackColor.plum)
+                    Text(moment.message)
+                        .font(.system(size: 13))
+                        .foregroundStyle(FeedbackColor.plum)
+                }
+
+                Button {
+                    openMoment = moment.finding
+                    showTranscript = true
+                } label: {
+                    Text("Review moment →")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(FeedbackColor.orange)
+                }
+                .buttonStyle(.plain)
+            } else {
+                Text(feedback.isLoading ? "Looking for moments to review…" : "No moments flagged — nice work!")
+                    .font(.system(size: 13))
+                    .foregroundStyle(FeedbackColor.plum)
+            }
+        }
+        .feedbackCard()
+    }
+
+    // MARK: Progress
+
+    private var progressCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if feedback.recentScores.count >= 2 {
+                HStack {
+                    Text("LAST \(feedback.recentScores.count) SESSIONS")
+                        .font(.system(size: 11, weight: .medium))
+                        .tracking(0.5)
+                        .foregroundStyle(FeedbackColor.plumSecondary)
+                    Spacer()
+                    Text("\(feedback.progressChange >= 0 ? "+" : "")\(feedback.progressChange)%")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(FeedbackColor.oliveText)
+                }
+                SparklineShape(values: feedback.recentScores)
+                    .stroke(FeedbackColor.olive, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                    .frame(height: 52)
+                    .padding(.vertical, 4)
+            } else {
+                Text("Not enough history yet. Complete more sessions to see your trend.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(FeedbackColor.plumSecondary)
+            }
+        }
+        .feedbackCard()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(progressAccessibilityLabel)
+    }
+
+    private var progressAccessibilityLabel: String {
+        guard feedback.recentScores.count >= 2 else { return "Not enough history yet" }
+        let direction = feedback.progressChange >= 0 ? "up" : "down"
+        return "Progress over last \(feedback.recentScores.count) sessions, \(direction) \(abs(feedback.progressChange)) percent"
+    }
+
+    // MARK: Helpers
+
+    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            FeedbackSectionTitle(title)
+            content()
+        }
+    }
+}
+
+// MARK: - Components
+
+/// Lavender bar with yellow highlights and an orange dot on the featured moment.
+struct SummaryTimeline: View {
+    let segments: [TimelineSegment]
+    let markerPosition: Double?
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(FeedbackColor.lavender)
+                    .frame(height: 7)
+                ForEach(segments) { seg in
+                    Rectangle()
+                        .fill(seg.color)
+                        .frame(width: max((seg.end - seg.start) * w, 0), height: 7)
+                        .offset(x: seg.start * w)
+                }
+                if let markerPosition {
+                    Circle()
+                        .fill(FeedbackColor.orange)
+                        .overlay(Circle().stroke(Color.white, lineWidth: 1.5))
+                        .frame(width: h, height: h)
+                        .offset(x: min(max(markerPosition * w - h / 2, 0), w - h))
+                }
+            }
+            .frame(height: h)
+            .clipShape(Rectangle())
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+struct SparklineShape: Shape {
+    let values: [Double]
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        guard values.count > 1, let lo = values.min(), let hi = values.max() else { return path }
+        let range = max(hi - lo, 1)
+        let step = rect.width / CGFloat(values.count - 1)
+        for (i, v) in values.enumerated() {
+            let point = CGPoint(x: CGFloat(i) * step,
+                                y: rect.maxY - CGFloat((v - lo) / range) * rect.height)
+            if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
+        }
+        return path
+    }
 }
 
 extension Color {
@@ -67,355 +329,36 @@ extension Color {
     }
 }
 
-// MARK: - Screen
-
-struct SessionFeedbackView: View {
-    let feedback: SessionFeedback
-    var transcript: Transcript = Transcript(words: [])
-    var report: AnalysisReport = SpeechReportBuilder().buildReport(from: Transcript(words: []))
-    var videoURL: URL? = nil
-    var overallHistory: [Double] = []     // real overall-score trend for the transcript screen
-    var onReviewMoment: () -> Void = {}
-    @State private var showTranscript = false
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
-                header
-                overallCard
-
-                section("Skill breakdown") { skillCard }
-                section("Moments to review") { momentCard }
-                section("Progress") { progressCard }
-            }
-            .padding(.horizontal, 24)
-            .padding(.top, 24)
-            .padding(.bottom, 24)
-        }
-        .background(Theme.background.ignoresSafeArea())
-        // Floating button: pinned above the home indicator, and the scroll
-        // content insets itself so the last card is never hidden behind it.
-        .safeAreaInset(edge: .bottom) {
-            transcriptPlaybackButton
-                .padding(.horizontal, 24)
-                .padding(.top, 12)
-                .padding(.bottom, 8)
-                .background(
-                    LinearGradient(
-                        colors: [Theme.background.opacity(0), Theme.background],
-                        startPoint: .top,
-                        endPoint: .center
-                    )
-                    .ignoresSafeArea(edges: .bottom)
-                )
-        } .navigationDestination(isPresented: $showTranscript) {
-            SessionTranscriptView(transcript: transcript, report: report, videoURL: videoURL,
-                                  recentScores: overallHistory)
-        }
-    }
-
-    // MARK: Header
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Session feedback")
-                .font(.system(size: 28, weight: .semibold))
-                .foregroundStyle(Theme.textPrimary)
-            Text("\(feedback.sessionType) · \(feedback.duration)")
-                .font(.system(size: 15))
-                .foregroundStyle(Theme.textSecondary)
-        }
-    }
-
-    // MARK: Overall
-
-    private var overallCard: some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("OVERALL")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.textSecondary)
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("\(feedback.overallScore)")
-                        .font(.system(size: 32, weight: .bold))
-                        .foregroundStyle(Theme.textPrimary)
-                    Text("/100")
-                        .font(.system(size: 15))
-                        .foregroundStyle(Theme.textSecondary)
-                }
-            }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 6) {
-                Label("\(feedback.pointsChange) points", systemImage: "arrow.up")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Theme.blue)
-                    .labelStyle(TightLabelStyle())
-                Text("from your last\ninterview")
-                    .font(.system(size: 13))
-                    .multilineTextAlignment(.trailing)
-                    .foregroundStyle(Theme.textSecondary)
-            }
-        }
-        .padding(20)
-        .cardStyle()
-        .accessibilityElement(children: .combine)
-    }
-
-    // MARK: Skills
-
-    private var skillCard: some View {
-        VStack(spacing: 22) {
-            ForEach(feedback.skills) { skill in
-                VStack(spacing: 10) {
-                    HStack {
-                        Text(skill.name)
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Theme.textPrimary)
-                        Spacer()
-                        Text(skill.valueLabel)
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(skill.labelColor)
-                    }
-                    ProgressBar(progress: skill.progress, color: skill.barColor)
-                }
-                .accessibilityElement(children: .combine)
-            }
-        }
-        .padding(20)
-        .cardStyle()
-    }
-
-    // MARK: Moments
-
-    private var momentCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("TIMELINE")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Theme.textSecondary)
-                .lineLimit(1)
-
-            TimelineBar(segments: feedback.timeline, markerPosition: feedback.moment.position)
-                .frame(height: 16)
-
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(feedback.moment.timestamp)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                Text(feedback.moment.message)
-                    .font(.system(size: 14))
-                    .foregroundStyle(Theme.textSecondary)
-            }
-
-            Button("Review moment", action: onReviewMoment)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Theme.blue)
-        }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .cardStyle()
-    }
-
-    // MARK: Progress
-
-    private var progressCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("LAST \(feedback.recentScores.count) SESSIONS")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Theme.textSecondary)
-
-            Sparkline(values: feedback.recentScores,
-                      changeLabel: "\(feedback.progressChange >= 0 ? "+" : "")\(feedback.progressChange)%")
-                .frame(height: 64)
-        }
-        .padding(20)
-        .cardStyle()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Progress over last \(feedback.recentScores.count) sessions, up \(feedback.progressChange) percent")
-    }
-
-    // MARK: Buttons
-
-    private var transcriptPlaybackButton: some View {
-        Button { showTranscript = true } label: {
-            Text("See transcript playback")
-                .font(.system(size: 16, weight: .semibold))
-                .frame(maxWidth: .infinity)
-                .frame(height: 54)
-                .foregroundStyle(.white)
-                .background(Theme.cta)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .shadow(color: Theme.cta.opacity(0.35), radius: 12, y: 4)
-        }
-    }
-
-    // MARK: Helpers
-
-    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(title)
-                .font(.system(size: 19, weight: .semibold))
-                .foregroundStyle(Theme.textPrimary)
-            content()
-        }
-    }
-}
-
-// MARK: - Components
-
-struct ProgressBar: View {
-    let progress: Double
-    let color: Color
-
-    var body: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Theme.track)
-                Capsule()
-                    .fill(color)
-                    .frame(width: geo.size.width * min(max(progress, 0), 1))
-            }
-        }
-        .frame(height: 7)
-    }
-}
-
-struct TimelineBar: View {
-    let segments: [TimelineSegment]
-    let markerPosition: Double
-
-    var body: some View {
-        GeometryReader { geo in
-            let w = geo.size.width
-            let h = geo.size.height
-            ZStack(alignment: .leading) {
-                ForEach(segments) { seg in
-                    Capsule()
-                        .fill(seg.color)
-                        .frame(width: max((seg.end - seg.start) * w, 0), height: 8)
-                        .offset(x: seg.start * w)
-                }
-                Circle()
-                    .fill(Theme.orange)
-                    .overlay(Circle().stroke(Theme.card, lineWidth: 2))
-                    .frame(width: h, height: h)
-                    .offset(x: markerPosition * w - h / 2)
-            }
-            .frame(height: h)
-        }
-    }
-}
-
-struct SparklineShape: Shape {
-    let values: [Double]
-
-    func points(in rect: CGRect) -> [CGPoint] {
-        guard values.count > 1, let lo = values.min(), let hi = values.max() else { return [] }
-        let range = max(hi - lo, 1)
-        let step = rect.width / CGFloat(values.count - 1)
-        return values.enumerated().map { i, v in
-            CGPoint(x: CGFloat(i) * step,
-                    y: rect.height - CGFloat((v - lo) / range) * rect.height)
-        }
-    }
-
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        let pts = points(in: rect)
-        guard let first = pts.first else { return path }
-        path.move(to: first)
-        for p in pts.dropFirst() { path.addLine(to: p) }
-        return path
-    }
-}
-
-struct Sparkline: View {
-    let values: [Double]
-    let changeLabel: String
-
-    var body: some View {
-        GeometryReader { geo in
-            // Leave room at the bottom for the baseline, at the top for the dot
-            let rect = CGRect(x: 0, y: 6, width: geo.size.width, height: geo.size.height - 16)
-            let shape = SparklineShape(values: values)
-            let last = shape.points(in: rect).last ?? .zero
-
-            ZStack(alignment: .topLeading) {
-                Rectangle()
-                    .fill(Theme.track)
-                    .frame(height: 1)
-                    .offset(y: geo.size.height - 1)
-
-                shape.path(in: rect)
-                    .stroke(Theme.blue, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-
-                Circle()
-                    .fill(Theme.blue)
-                    .frame(width: 9, height: 9)
-                    .position(last)
-
-                Text(changeLabel)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.blue)
-                    .fixedSize()
-                    .position(x: last.x - 14, y: last.y + 16)
-            }
-        }
-    }
-}
-
-struct TightLabelStyle: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 4) {
-            configuration.icon.font(.system(size: 11, weight: .bold))
-            configuration.title
-        }
-    }
-}
-
-private struct CardStyle: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .background(Theme.card)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .stroke(Theme.cardBorder, lineWidth: 1)
-            )
-    }
-}
-
-extension View {
-    func cardStyle() -> some View { modifier(CardStyle()) }
-}
-
 // MARK: - Sample data + Preview
 
 extension SessionFeedback {
-    static let sample = SessionFeedback(
-        sessionType: "Interview",
-        duration: "6 min 42 sec",
-        overallScore: 84,
-        pointsChange: 8,
-        skills: [
-            SkillMetric(name: "Pace", progress: 0.76, valueLabel: "146 WPM",
-                        barColor: Theme.blue, labelColor: Theme.blue),
-            SkillMetric(name: "Voice modulation", progress: 0.57, valueLabel: "Needs variety",
-                        barColor: Theme.orange, labelColor: Theme.orangeText),
-            SkillMetric(name: "Body posture", progress: 0.88, valueLabel: "88%",
-                        barColor: Theme.blue, labelColor: Theme.blue)
-        ],
-        timeline: [
-            TimelineSegment(start: 0.00, end: 0.40, color: Theme.blueLight),
-            TimelineSegment(start: 0.36, end: 0.64, color: Theme.yellow),
-            TimelineSegment(start: 0.60, end: 1.00, color: Theme.blueDark)
-        ],
-        moment: ReviewMoment(timestamp: "2:41",
-                             message: "You sped up while giving your example.",
-                             position: 0.42),
-        recentScores: [62, 66, 65, 72, 70, 78, 84].suffix(6).map { $0 },
-        progressChange: 15
-    )
+    static let sample: SessionFeedback = {
+        let finding = Finding(start: 161, duration: 30, message: "Rushed here (~205 wpm)", kind: .rushed)
+        return SessionFeedback(
+            sessionType: "Interview",
+            duration: "6 min 42 sec",
+            overallScore: 84,
+            pointsChange: 8,
+            skills: [
+                SkillMetric(name: "Speaking clarity", progress: 0.86, valueLabel: "86",
+                            barColor: FeedbackColor.olive, labelColor: FeedbackColor.oliveText),
+                SkillMetric(name: "Confidence", progress: 0.88, valueLabel: "88",
+                            barColor: FeedbackColor.olive, labelColor: FeedbackColor.oliveText),
+                SkillMetric(name: "Engaging", progress: 0.57, valueLabel: "57",
+                            barColor: FeedbackColor.yellow, labelColor: FeedbackColor.rustText),
+            ],
+            timeline: [TimelineSegment(start: 0.34, end: 0.5, color: FeedbackColor.yellow)],
+            moment: ReviewMoment(finding: finding, timestamp: "2:41",
+                                 message: "You sped up while giving your example.", position: 0.42),
+            momentCount: 4,
+            recentScores: [66, 65, 72, 70, 78, 84],
+            progressChange: 15
+        )
+    }()
 }
 
 #Preview {
-    SessionFeedbackView(feedback: .sample)
+    NavigationStack {
+        SessionFeedbackView(feedback: .sample)
+    }
 }

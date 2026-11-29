@@ -25,15 +25,15 @@ struct SessionReviewView: View {
 
     var body: some View {
         // SessionFeedbackView owns the push to the transcript screen; we just feed it data.
-        NavigationStack {
-            SessionFeedbackView(
-                feedback: model.feedback,
-                transcript: model.transcript,
-                report: model.report,
-                videoURL: videoURL,
-                overallHistory: model.overallHistory
-            )
-        }
+        // No NavigationStack here: this screen is pushed onto the caller's stack
+        // (ContentView), and a nested stack breaks the back button and pushes.
+        // If you ever present it as a sheet instead, wrap it in a NavigationStack there.
+        SessionFeedbackView(
+            feedback: model.feedback ?? .loading(speechType: speechType),
+            transcript: model.transcript,
+            report: model.report,
+            videoURL: videoURL
+        )
         .task {
             model.start(videoURL: videoURL, savedTranscript: savedTranscript,
                         speechType: speechType, userID: userID)
@@ -46,7 +46,8 @@ struct SessionReviewView: View {
 @MainActor
 @Observable
 final class SessionReviewModel {
-    private(set) var feedback = SessionFeedback.loading
+    /// Nil until the first result lands (the view shows the loading state meanwhile).
+    private(set) var feedback: SessionFeedback?
     private(set) var transcript = Transcript(words: [])
     private(set) var report = AnalysisReport(
         scores: SessionScores(engagement: 0, confidence: 0, clarity: 0, content: nil),
@@ -54,10 +55,6 @@ final class SessionReviewModel {
         metrics: [],
         findings: []
     )
-    /// Real overall scores (past sessions + this one, oldest -> newest) for the
-    /// transcript screen's Progress chart. Fewer than 2 entries = not enough history.
-    private(set) var overallHistory: [Double] = []
-
     private var started = false
     private let analyzer = SessionAnalyzer()
     private let historyStore = SessionScoreHistoryStore()
@@ -110,7 +107,6 @@ final class SessionReviewModel {
     private func apply(_ result: SessionAnalyzer.Result, speechType: SpeechType) {
         transcript = result.transcript
         report = result.report
-        overallHistory = historyOveralls + [Double(result.overall)]
         feedback = .make(result, speechType: speechType, trend: trend(currentOverall: result.overall))
     }
 
