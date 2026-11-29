@@ -41,6 +41,7 @@ struct SessionScorer {
     }
 
     private let fillerAnalyzer = FillerWordAnalyzer()
+    private let hedgeAnalyzer = HedgeAnalyzer()
 
     func score(
         transcript: Transcript,
@@ -60,7 +61,8 @@ struct SessionScorer {
         let fillerBand: Band = fillerRate < 2 ? .good : (fillerRate <= 5 ? .ok : .needsWork)
         metrics.append(Metric(name: "Filler rate (per min)", value: fillerRate))
         findings += fillers.map {
-            Finding(start: $0.start, duration: 0, message: "Filler word: \"\($0.text)\"")
+            Finding(start: $0.start, duration: 0, message: "Filler word: \"\($0.text)\"",
+                    kind: .filler, term: FillerWordAnalyzer.normalize($0.text))
         }
 
         let wpm = minutes > 0 ? Double(words.count) / minutes : 0
@@ -72,7 +74,7 @@ struct SessionScorer {
         let mumbleBand: Band = mumbleRate <= 1 ? .good : (mumbleRate <= 3 ? .ok : .needsWork)
         metrics.append(Metric(name: "Mumbling runs", value: Double(mumbleRuns.count)))
         findings += mumbleRuns.map {
-            Finding(start: $0.start, duration: 0, message: "Unclear / mumbled stretch")
+            Finding(start: $0.start, duration: 0, message: "Unclear / mumbled stretch", kind: .mumble)
         }
 
         let windows = Self.wpmWindows(words)
@@ -81,14 +83,14 @@ struct SessionScorer {
         metrics.append(Metric(name: "Rushed 30s windows", value: Double(rushedWindows.count)))
         findings += rushedWindows.map { index, windowWPM in
             Finding(start: Double(index) * 30, duration: 30,
-                    message: "Rushed here (~\(Int(windowWPM)) wpm)")
+                    message: "Rushed here (~\(Int(windowWPM)) wpm)", kind: .rushed)
         }
 
         let pauses = PauseAnalyzer().findPauses(in: words)
         metrics.append(Metric(name: "Long pauses", value: Double(pauses.count)))
         findings += pauses.map {
             Finding(start: $0.start, duration: $0.duration,
-                    message: "Paused for \(String(format: "%.1f", $0.duration)) s")
+                    message: "Paused for \(String(format: "%.1f", $0.duration)) s", kind: .pause)
         }
 
         let clarity = Self.average([fillerBand, paceBand, mumbleBand, rushedBand].map(\.score))
@@ -106,11 +108,11 @@ struct SessionScorer {
 
             findings += Self.lookAwayRuns(video.faces).map { start, duration in
                 Finding(start: start, duration: duration,
-                        message: "Looked away for \(Int(duration)) s")
+                        message: "Looked away for \(Int(duration)) s", kind: .lookAway)
             }
             if eyeContact < 50 {
                 findings.append(Finding(start: 0, duration: video.duration,
-                                        message: "Low eye contact overall (\(Int(eyeContact))%)"))
+                                        message: "Low eye contact overall (\(Int(eyeContact))%)", kind: .lowEyeContact))
             }
         }
         
@@ -131,11 +133,15 @@ struct SessionScorer {
             print("postures: \(video.postures.count), sway: \(swayPercent), tilt: \(averageTilt), band: \(postureBand)")
         }
 
-        let hedges = Self.hedgeCount(words)
-        let hedgeRate = minutes > 0 ? Double(hedges) / minutes : 0
+        let hedges = hedgeAnalyzer.findHedges(in: words)
+        let hedgeRate = minutes > 0 ? Double(hedges.count) / minutes : 0
         let hedgeBand: Band = hedgeRate < 1 ? .good : (hedgeRate < 2 ? .ok : .needsWork)
         confidenceBands.append(hedgeBand)
         metrics.append(Metric(name: "Hedging (per min)", value: hedgeRate))
+        findings += hedges.map {
+            Finding(start: $0.start, duration: $0.end - $0.start, message: "Hedged: \"\($0.phrase)\"",
+                    kind: .hedge, term: $0.phrase)
+        }
 
         let confidence = Self.average(confidenceBands.map(\.score))
         print("confidence: \(confidence)")
@@ -155,7 +161,8 @@ struct SessionScorer {
         let repeatBand: Band = repeats == 0 ? .good : (repeats <= 2 ? .ok : .needsWork)
         metrics.append(Metric(name: "Repeated phrases", value: Double(repeats)))
         findings += repeatedPhrases.map {
-            Finding(start: $0.start, duration: 0, message: "Repeated phrase: \"\($0.phrase)\" (×\($0.count))")
+            Finding(start: $0.start, duration: 0, message: "Repeated phrase: \"\($0.phrase)\" (×\($0.count))",
+                    kind: .repetition, term: $0.phrase)
         }
 
         let engaging = Self.average([varietyBand, mattrBand, repeatBand].map(\.score))
@@ -287,12 +294,6 @@ struct SessionScorer {
         }
         closeRun(at: lastAway)
         return runs
-    }
-
-    private static func hedgeCount(_ words: [TranscriptWord]) -> Int {
-        let text = " " + words.map { $0.text.lowercased() }.joined(separator: " ") + " "
-        let phrases = ["i think", "maybe", "kind of", "sort of", "i guess"]
-        return phrases.reduce(0) { $0 + text.components(separatedBy: $1).count - 1 }
     }
 
     /// Moving-average type/token ratio over 50-word windows.

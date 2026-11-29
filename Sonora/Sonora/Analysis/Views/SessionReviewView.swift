@@ -84,7 +84,7 @@ final class SessionReviewModel {
         // Pull progress history first so the sparkline is populated on the first paint.
         if let userID {
             let scores = (try? await historyStore.history(forUserID: userID)) ?? []
-            historyOveralls = scores.map(Self.overall(of:))
+            historyOveralls = scores.map { Self.overall(of: $0, speechType: speechType) }
         }
 
         // Offline-safe scores first, so the screen isn't empty. Scoring is pure CPU,
@@ -128,9 +128,20 @@ final class SessionReviewModel {
         )
     }
 
-    /// A single comparable score for a past session: the average of its four skills.
-    private static func overall(of score: SessionSkillScore) -> Double {
-        Double(score.content.score + score.engagement.score
-               + score.clarity.score + score.confidence.score) / 4
+    /// A past session's overall, computed with the SAME weighted formula as the
+    /// current session (`SessionScorer.overall`), so "points from your last" and the
+    /// progress line compare like with like.
+    /// Content is saved as 0 when it wasn't scored (see `SessionScoreMapper`), so a 0
+    /// is treated as "not scored" and left out instead of dragging the overall down.
+    /// The history doesn't store each session's type, so past sessions are weighted
+    /// with the current session's type.
+    private static func overall(of score: SessionSkillScore, speechType: SpeechType) -> Double {
+        let scores = SessionScores(
+            engagement: score.engagement.score,
+            confidence: score.confidence.score,
+            clarity: score.clarity.score,
+            content: score.content.score > 0 ? score.content.score : nil
+        )
+        return Double(SessionScorer.overall(for: scores, speechType: speechType))
     }
 }
