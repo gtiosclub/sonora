@@ -10,16 +10,21 @@ import SwiftUI
 struct ProfileView: View {
     @StateObject private var viewModel: ProfileViewModel
     private let friendshipService: FriendshipServicing
+    /// For sharing earned badges to the Community feed. nil = badges can't be shared here.
+    private let postService: (any PostServicing)?
 
     @State private var showSettings = false
     @State private var showNotifications = false
     @State private var showFriends = false
     @State private var pendingRequests = 0
     @State private var profilePhoto: UIImage?
+    @State private var sharingBadge: AchievementDefinition?
 
-    init(viewModel: ProfileViewModel, friendshipService: FriendshipServicing) {
+    init(viewModel: ProfileViewModel, friendshipService: FriendshipServicing,
+         postService: (any PostServicing)? = nil) {
         _viewModel = StateObject(wrappedValue: viewModel)
         self.friendshipService = friendshipService
+        self.postService = postService
     }
 
     var body: some View {
@@ -90,7 +95,27 @@ struct ProfileView: View {
                     }
                 }
 
+                ProfileSection(title: "History:") {
+                    VStack(spacing: 0) {
+                        historyRow(title: "Past sessions", icon: "clock.arrow.circlepath") {
+                            SessionHistoryView()
+                        }
+                        Divider().padding(.leading, 48)
+                        historyRow(title: "Past drills", icon: "target") {
+                            DrillHistoryView()
+                        }
+                    }
+                    .background(RoundedRectangle(cornerRadius: 16).fill(ProfilePalette.cardFill))
+                    .overlay(RoundedRectangle(cornerRadius: 16)
+                        .strokeBorder(ProfilePalette.lavender, lineWidth: 1))
+                }
+
                 ProfileSection(title: "Badges:") {
+                    if postService != nil {
+                        Text("Tap a badge you've earned to share it.")
+                            .font(.caption)
+                            .foregroundStyle(ProfilePalette.secondaryText)
+                    }
                     ForEach([AchievementDefinition.Category.drills, .sessions], id: \.self) { category in
                         Text(category == .drills ? "Drill badges" : "Session badges")
                             .font(.footnote.weight(.semibold))
@@ -98,9 +123,17 @@ struct ProfileView: View {
 
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 72))], spacing: 12) {
                             ForEach(viewModel.allBadges.filter { $0.category == category }) { badge in
-                                BadgeView(emoji: badge.emoji,
-                                          name: badge.name,
-                                          earned: viewModel.isEarned(badge))
+                                let earned = viewModel.isEarned(badge)
+                                Button {
+                                    sharingBadge = badge
+                                } label: {
+                                    BadgeView(emoji: badge.emoji,
+                                              name: badge.name,
+                                              earned: earned)
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(!earned || postService == nil)
+                                .accessibilityHint(earned && postService != nil ? "Shares this badge with your friends" : "")
                             }
                         }
                     }
@@ -139,6 +172,17 @@ struct ProfileView: View {
                             service: friendshipService)
         }
         .onChange(of: showNotifications) { _, isOpen in if !isOpen { refreshCounts() } }
+        // Opt-in sharing: an earned badge opens the composer with the badge attached.
+        .sheet(item: $sharingBadge) { badge in
+            if let postService {
+                NewPostView(
+                    postService: postService,
+                    title: "Share badge",
+                    draft: NewPost(content: "", kind: .badgeEarned,
+                                   snapshot: "\(badge.emoji) \(badge.name)", badgeId: badge.id)
+                ) { _ in }
+            }
+        }
         .onChange(of: showFriends) { _, isOpen in if !isOpen { refreshCounts() } }
         .task {
             await viewModel.load()
@@ -178,6 +222,32 @@ struct ProfileView: View {
             await viewModel.loadFriendCount()
             await loadPending()
         }
+    }
+
+    private func historyRow<Destination: View>(
+        title: String,
+        icon: String,
+        @ViewBuilder destination: @escaping () -> Destination
+    ) -> some View {
+        NavigationLink(destination: destination) {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(ProfilePalette.deepPlum)
+                    .frame(width: 24)
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(ProfilePalette.deepPlum)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption.bold())
+                    .foregroundStyle(ProfilePalette.secondaryText)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 14)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func loadPending() async {

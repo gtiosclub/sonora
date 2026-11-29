@@ -132,6 +132,10 @@ struct OtherUserProfileView: View {
                     ProgressView().padding(.top, 80)
                 }
 
+                if viewModel.profile != nil {
+                    UserPostsSection(userId: viewModel.userId, isFriend: viewModel.status == .friends)
+                }
+
                 if let error = viewModel.errorMessage {
                     Text(error).font(.footnote).foregroundStyle(.red)
                 }

@@ -11,9 +11,10 @@ import SwiftUI
 struct MainTabView: View {
     @Environment(AuthManager.self) private var auth
     @State private var tab = Tab.home
-    // One shared instance so friend state survives tab switches.
-    // Swap for the Firebase FriendshipService once it conforms to FriendshipServicing.
-    @State private var friendshipService = MockFriendshipService()
+    // Real friends from Firestore (FriendshipService+Servicing.swift).
+    // MockFriendshipService is still there for previews.
+    @State private var friendshipService: any FriendshipServicing = FriendshipService()
+    @State private var postService: any PostServicing = PostService()
 
     enum Tab: String, CaseIterable {
         case home = "Home", practice = "Practice", community = "Community", profile = "Profile"
@@ -65,22 +66,21 @@ struct MainTabView: View {
             case .practice:
                 NavigationStack { QuickStartView() }
             case .community:
-                // Placeholder: the Community screen is being built separately.
-                Text("Community is coming soon")
-                    .font(.subheadline)
-                    .foregroundStyle(HomeColor.inactive)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                NavigationStack { CommunityView(postService: postService) }
             case .profile:
                 NavigationStack {
                     ProfileView(viewModel: ProfileViewModel(
                                     profile: initialProfile,
                                     streak: auth.currentUser?.streak ?? 0,
                                     repository: FirestoreProfileRepository()),
-                                friendshipService: friendshipService)
+                                friendshipService: friendshipService,
+                                postService: postService)
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Lets any screen (e.g. someone's profile) show posts.
+        .environment(\.postService, postService)
     }
 
     private var initialProfile: UserProfile {
