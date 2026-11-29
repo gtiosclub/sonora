@@ -33,51 +33,60 @@ struct LiveSessionView: View {
 
     var body: some View {
         AppLayout {
-            VStack(alignment: .leading, spacing: 20) {
-                Text("Practice session")
-                    .font(.title2.bold())
-
-                Text("Your video")
-                    .font(.headline)
-
-                AgoraVideoView { view in
-                    agoraManager.setupLocalVideo(view: view)
+            if isEnding {
+                VStack {
+                    Spacer()
+                    ProgressView("Saving session...")
+                    Spacer()
                 }
-                .frame(height: 220)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-
-                Text("\(opponentName)'s video")
-                    .font(.headline)
-
-                if let remoteUID = agoraManager.remoteUID {
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                VStack(alignment: .leading, spacing: 20) {
+                    Text("Practice session")
+                        .font(.title2.bold())
+                    
+                    Text("Your video")
+                        .font(.headline)
+                    
                     AgoraVideoView { view in
-                        agoraManager.setupRemoteVideo(
-                            uid: remoteUID,
-                            view: view
-                        )
+                        agoraManager.setupLocalVideo(view: view)
                     }
                     .frame(height: 220)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
-                } else {
-                    Text("Waiting for \(opponentName) to join...")                        .frame(maxWidth: .infinity, minHeight: 220)
-                        .background(Color.gray.opacity(0.2))
+                    
+                    Text("\(opponentName)'s video")
+                        .font(.headline)
+                    
+                    if let remoteUID = agoraManager.remoteUID {
+                        AgoraVideoView { view in
+                            agoraManager.setupRemoteVideo(
+                                uid: remoteUID,
+                                view: view
+                            )
+                        }
+                        .frame(height: 220)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
+                    } else {
+                        Text("Waiting for \(opponentName) to join...")                        .frame(maxWidth: .infinity, minHeight: 220)
+                            .background(Color.gray.opacity(0.2))
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+                    
+                    Spacer()
+                    Button(role: .destructive) {
+                        Task  { await wrapUp(markComplete: true) }
+                    } label: {
+                        Label("End session", systemImage: "phone.down.fill")
+                            .frame(maxWidth: .infinity)
+                            .padding()
+                            .background(Color.red)
+                            .foregroundStyle(.white)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+                    .disabled(isEnding)
                 }
-
-                Spacer()
-                Button(role: .destructive) {
-                    Task { await endSession() }
-                } label: {
-                    Label("End session", systemImage: "phone.down.fill")
-                        .frame(maxWidth: .infinity)
-                        .padding()
-                        .background(Color.red)
-                        .foregroundStyle(.white)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                }
-                .disabled(isEnding)
+                .padding()
             }
-            .padding()
         }
         .navigationTitle("Session")
         .navigationBarTitleDisplayMode(.inline)
@@ -98,11 +107,11 @@ struct LiveSessionView: View {
         .onAppear {
             agoraManager.joinChannel(
                 channelName: channelName,
+                record: session.participants.first == auth.userID
             )
             sessionListener = listenToSession(sessionId: session.id) { result in
                     if case .success(let updated) = result, updated.status == .completed {
-                        agoraManager.leaveChannel()
-                        presentFeedback()
+                        Task { await wrapUp(markComplete: false) }
                     }
                 }
         }
@@ -110,19 +119,55 @@ struct LiveSessionView: View {
             agoraManager.leaveChannel()
             sessionListener?.remove()
         }
+        .navigationBarBackButtonHidden(true)
     }
-    private func endSession() async {
+    
+    private func wrapUp(markComplete: Bool) async {
         guard !isEnding else { return }
         isEnding = true
+
+        let files = await agoraManager.stopRecording()    // stop before leaving
+        print("REC files:", files.local?.path ?? "nil", files.remote?.path ?? "nil")
+        for f in [files.local, files.remote].compactMap({ $0 }) {
+            let size = (try? FileManager.default.attributesOfItem(atPath: f.path)[.size]) ?? "missing"
+            print("REC size:", f.lastPathComponent, size)
+        }
         agoraManager.leaveChannel()
+        if markComplete { try? await completeSession(sessionID: session.id) }
+
+        var paths: [String: String] = [:]
         do {
-            try await completeSession(sessionID: session.id)
+            if let f = files.local, let me = auth.userID {
+                let p = "\(session.id)/\(me).mp4"
+                try await RecordingUploader.upload(file: f, path: p)
+                paths["videos.\(me)"] = p
+            }
+            if let f = files.remote, let other = opponentID {
+                let p = "\(session.id)/\(other).mp4"
+                try await RecordingUploader.upload(file: f, path: p)
+                paths["videos.\(other)"] = p
+            }
+            if !paths.isEmpty {
+                try await Firestore.firestore().collection("Sessions")
+                    .document(session.id).updateData(paths)
+            }
         } catch {
-            print("completeSession failed:", error)
+            print("Recording upload failed:", error)
         }
         presentFeedback()
     }
-    
+//    private func endSession() async {
+//        guard !isEnding else { return }
+//        isEnding = true
+//        agoraManager.leaveChannel()
+//        do {
+//            try await completeSession(sessionID: session.id)
+//        } catch {
+//            print("completeSession failed:", error)
+//        }
+//        presentFeedback()
+//    }
+//    
     private func presentFeedback() {
         if session.opponentType == .human {
             showFeedback = true

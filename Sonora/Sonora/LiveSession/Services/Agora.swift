@@ -10,8 +10,15 @@ import Combine
 import AgoraRtcKit
 
 final class AgoraManager: NSObject, ObservableObject {
+    
     private let appID = "e9a54e78c1954ced8c3cfe95b8bb3cfc"
     private var agoraKit: AgoraRtcEngineKit!
+    
+    private var recorders: [AgoraMediaRecorder] = []
+    private var currentChannel = ""
+    private var shouldRecord = false
+    private(set) var localFile: URL?
+    private(set) var remoteFile: URL?
 
     @Published var remoteUID: UInt?
 
@@ -39,7 +46,7 @@ final class AgoraManager: NSObject, ObservableObject {
         return try JSONDecoder().decode(TokenResponse.self, from: data).token
     }
 
-    func joinChannel(channelName: String) {
+    func joinChannel(channelName: String, record:Bool ) {
         Task {
             do {
                 let token = try await fetchToken(channelName: channelName)
@@ -48,6 +55,8 @@ final class AgoraManager: NSObject, ObservableObject {
                 print("Agora token fetch failed:", error)
             }
         }
+        currentChannel = channelName
+        shouldRecord = record
     }
 
     private func join(channelName: String, token: String) {
@@ -59,6 +68,36 @@ final class AgoraManager: NSObject, ObservableObject {
         options.autoSubscribeAudio = true
         options.autoSubscribeVideo = true
         agoraKit.joinChannel(byToken: token, channelId: channelName, uid: 0, mediaOptions: options)
+    }
+    
+    private func startRecorder(uid: UInt, fileName: String) -> URL? {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
+        try? FileManager.default.removeItem(at: url)
+
+        let info = AgoraRecorderStreamInfo()
+        info.channelId = currentChannel
+        info.uid = uid
+        guard let recorder = agoraKit.createMediaRecorder(withInfo: info) else { return nil }
+        recorder.setMediaRecorderDelegate(self)
+
+        let config = AgoraMediaRecorderConfiguration()
+        config.storagePath = url.path
+        config.containerFormat = .MP4
+        config.streamType = .both
+        config.maxDurationMs = 30 * 60 * 1000      // default is only 2 minutes
+        recorder.startRecording(config)
+        recorders.append(recorder)
+        return url
+    }
+
+    func stopRecording() async -> (local: URL?, remote: URL?) {
+        guard !recorders.isEmpty else { return (nil, nil) }
+        recorders.forEach { $0.stopRecording() }
+        try? await Task.sleep(nanoseconds: 1_000_000_000)   // let files finish writing
+        recorders.forEach { agoraKit.destroy($0) }
+        recorders.removeAll()
+        defer { localFile = nil; remoteFile = nil; shouldRecord = false }
+        return (localFile, remoteFile)
     }
 
     func leaveChannel() {
@@ -91,25 +130,32 @@ final class AgoraManager: NSObject, ObservableObject {
     }
 }
 
-extension AgoraManager: AgoraRtcEngineDelegate {
-    func rtcEngine(
-        _ engine: AgoraRtcEngineKit,
-        didJoinedOfUid uid: UInt,
-        elapsed: Int
-    ) {
-        DispatchQueue.main.async {
-            self.remoteUID = uid
-        }
+extension AgoraManager: AgoraMediaRecorderDelegate {
+    func mediaRecorder(_ recorder: AgoraMediaRecorder, stateDidChanged channelId: String, uid: UInt, state: AgoraMediaRecorderState, reason: AgoraMediaRecorderReasonCode) {
     }
-
-    func rtcEngine(
-        _ engine: AgoraRtcEngineKit,
-        didOfflineOfUid uid: UInt,
-        reason: AgoraUserOfflineReason
-    ) {
-        DispatchQueue.main.async {
-            self.remoteUID = nil
-        }
+    
+    func mediaRecorder(_ recorder: AgoraMediaRecorder, informationDidUpdated channelId: String, uid: UInt, info: AgoraMediaRecorderInfo) {
     }
 }
 
+extension AgoraManager: AgoraRtcEngineDelegate {
+
+    func rtcEngine(_ engine: AgoraRtcEngineKit, didJoinChannel channel: String,
+                   withUid uid: UInt, elapsed: Int) {
+        if shouldRecord, localFile == nil {
+            localFile = startRecorder(uid: uid, fileName: "\(channel)-me.mp4")
+        }
+    }
+    
+    func rtcEngine(_ engine: AgoraRtcEngineKit, didJoinedOfUid uid: UInt, elapsed: Int) {
+        DispatchQueue.main.async { self.remoteUID = uid }
+        if shouldRecord, remoteFile == nil {
+            remoteFile = startRecorder(uid: uid, fileName: "\(currentChannel)-partner.mp4")
+        }
+    }
+
+    func rtcEngine(_ engine: AgoraRtcEngineKit, didOfflineOfUid uid: UInt,
+                   reason: AgoraUserOfflineReason) {
+        DispatchQueue.main.async { self.remoteUID = nil }
+    }
+}
