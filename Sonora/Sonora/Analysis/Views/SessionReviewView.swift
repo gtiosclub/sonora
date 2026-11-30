@@ -17,6 +17,10 @@ struct SessionReviewView: View {
     var speechType: SpeechType = .interview
     /// Pulls this user's past scores to fill the Progress sparkline. Nil = no history.
     var userID: String? = nil
+    /// The session being reviewed. When set (with `userID`), the finished analysis is
+    /// saved onto `Sessions/{sessionID}` so Progress/Home/Drills can read it back.
+    /// Nil for throwaway/demo flows that have no real session document.
+    var sessionID: String? = nil
 
     // Held in @State so the analysis survives view re-creations: the heavy pipeline
     // runs once in a Task the model owns, instead of being tied to (and cancelled
@@ -36,7 +40,7 @@ struct SessionReviewView: View {
         )
         .task {
             model.start(videoURL: videoURL, savedTranscript: savedTranscript,
-                        speechType: speechType, userID: userID)
+                        speechType: speechType, userID: userID, sessionID: sessionID)
         }
     }
 }
@@ -58,20 +62,22 @@ final class SessionReviewModel {
     private var started = false
     private let analyzer = SessionAnalyzer()
     private let historyStore = SessionScoreHistoryStore()
+    private let reportStore = AnalysisReportStore()
 
     /// Past sessions' overall scores (oldest -> newest), fetched once to fill the
     /// Progress sparkline. Empty until loaded, or when there's no user / no history.
     private var historyOveralls: [Double] = []
 
     /// Kicks off loading once. Safe to call repeatedly (e.g. from a re-run `.task`).
-    func start(videoURL: URL?, savedTranscript: Transcript?, speechType: SpeechType, userID: String?) {
+    func start(videoURL: URL?, savedTranscript: Transcript?, speechType: SpeechType,
+               userID: String?, sessionID: String?) {
         guard !started else { return }
         started = true
         // Unstructured Task owned by the model, so a cancelled view `.task` doesn't
         // abort the in-flight analysis.
         Task {
             await load(videoURL: videoURL, savedTranscript: savedTranscript,
-                       speechType: speechType, userID: userID)
+                       speechType: speechType, userID: userID, sessionID: sessionID)
         }
     }
 
@@ -79,7 +85,8 @@ final class SessionReviewModel {
         videoURL: URL?,
         savedTranscript: Transcript?,
         speechType: SpeechType,
-        userID: String?
+        userID: String?,
+        sessionID: String?
     ) async {
         // Pull progress history first so the sparkline is populated on the first paint.
         if let userID {
@@ -98,10 +105,28 @@ final class SessionReviewModel {
         }
 
         // Then upgrade with the live pipelines (audio + Deepgram + video + content LLM).
-        guard let videoURL,
-              let result = try? await analyzer.analyze(videoURL: videoURL, speechType: speechType)
-        else { return }
+        // With a real session, use the cache-aware path (reuses/saves the transcript).
+        guard let videoURL else { return }
+        let result: SessionAnalyzer.Result?
+        if let sessionID {
+            result = try? await analyzer.analyze(videoURL: videoURL, speechType: speechType, sessionID: sessionID)
+        } else {
+            result = try? await analyzer.analyze(videoURL: videoURL, speechType: speechType)
+        }
+        guard let result else { return }
         apply(result, speechType: speechType)
+
+        // Persist the finished analysis onto the session so Progress, Home and Drills
+        // (and the saved-analysis screen) can read it back. Best-effort: a write
+        // failure shouldn't disrupt the already-shown results. Needs a real session
+        // document to update, so it's skipped for demo flows with no sessionID.
+        if let sessionID, let userID {
+            do {
+                try await reportStore.save(result.report, sessionID: sessionID, userID: userID)
+            } catch {
+                print("Saving analysis results failed: \(error.localizedDescription)")
+            }
+        }
     }
 
     private func apply(_ result: SessionAnalyzer.Result, speechType: SpeechType) {
