@@ -26,6 +26,7 @@ struct DrillDetailView: View {
     /// rawValues of every drill shown on this screen, so a new one is never a repeat.
     @State private var shownDrills: Set<String>
     @State private var isFindingAnother = false
+    @State private var showRecording = false
 
     init(
         session: Session? = nil,
@@ -98,6 +99,7 @@ struct DrillDetailView: View {
                     }
 
                     Button {
+                        showRecording = true
                     } label: {
                         Label("Start recording", systemImage: "record.circle")
                     }
@@ -126,6 +128,15 @@ struct DrillDetailView: View {
         }
         .background(HomeColor.background.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
+        .navigationDestination(isPresented: $showRecording) {
+            DrillRecordingView(
+                drill: drill,
+                drillText: drillText,
+                prompt: session?.displayPrompt ?? prompt ?? "",
+                mode: session?.mode ?? starterMode ?? .speech,
+                session: session
+            )
+        }
     }
 
     private func getDifferentDrill() async {

@@ -33,6 +33,14 @@ struct Session: Identifiable, Codable, Equatable {
     
     enum Mode: String, Codable {
         case interview, debate, speech
+
+        var speechType: SpeechType {
+            switch self {
+            case .interview: .interview
+            case .debate:    .debate
+            case .speech:    .presentation
+            }
+        }
     }
     
     enum Status: String, Codable {

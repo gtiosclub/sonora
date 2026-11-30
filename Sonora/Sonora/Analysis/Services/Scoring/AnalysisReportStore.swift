@@ -10,14 +10,11 @@ import FirebaseFirestore
 
 struct AnalysisReportStore {
 
-    /// Writes the mapped SessionSkillScore and the summary onto the existing Session document.
-    /// Only those two fields are updated; the rest of the document is left alone.
+    /// Writes the mapped SessionSkillScore and the summary onto the existing Session document,
+    /// then awards XP and checks achievements for the user.
     /// Throws if the session document doesn't exist.
     func save(_ report: AnalysisReport, sessionID: String, userID: String) async throws {
-        // Turn our scores into the shared SessionSkillScore the Drills team reads
         let skillScore = SessionScoreMapper().make(from: report.scores, sessionID: sessionID, userID: userID)
-
-        // A nested struct can't go into updateData directly, so encode it first
         let encoded = try Firestore.Encoder().encode(skillScore)
 
         let ref = Firestore.firestore().collection("Sessions").document(sessionID)
@@ -25,5 +22,10 @@ struct AnalysisReportStore {
             "sessionSkillScore": encoded,
             "summary": report.summary
         ])
+
+        // Idempotent: countedFor marker prevents double-counting.
+        try await UserProgressService.recordSessionCompletion(
+            sessionID: sessionID, userId: userID, scores: skillScore
+        )
     }
 }

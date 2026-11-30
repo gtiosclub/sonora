@@ -203,7 +203,7 @@ struct ProfileView: View {
     private var displayData: ProfileDisplayData {
         ProfileDisplayData(
             displayName: viewModel.displayName,
-            pronouns: viewModel.pronouns,
+            pronouns: "",
             initials: viewModel.initials,
             drills: viewModel.drillsText,
             sessions: viewModel.sessionsText,

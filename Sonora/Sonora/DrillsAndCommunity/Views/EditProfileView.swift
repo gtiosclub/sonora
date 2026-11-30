@@ -16,8 +16,6 @@ struct EditProfileView: View {
     @State private var selectedItem: PhotosPickerItem?
     @State private var profilePhoto: UIImage?
 
-    private let pronounOptions = ["She/Her", "He/Him", "They/Them"]
-
     init(viewModel: EditProfileViewModel) {
         _viewModel = StateObject(wrappedValue: viewModel)
     }
@@ -46,8 +44,6 @@ struct EditProfileView: View {
                     TextField("Full name", text: $viewModel.fullName)
                         .textContentType(.name)
                 }
-
-                pronounPicker
 
                 LabeledField(label: "Email:") {
                     TextField("Email", text: $viewModel.email)
@@ -80,6 +76,7 @@ struct EditProfileView: View {
         .foregroundStyle(ProfilePalette.primaryText)
         .background(ProfilePalette.softBeige.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
+        .navigationBarBackButtonHidden()
     }
 
     private func saveTapped() {
@@ -115,29 +112,6 @@ struct EditProfileView: View {
         }
     }
 
-    private var pronounPicker: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Pronouns:")
-                .font(.subheadline.weight(.bold))
-                .foregroundStyle(ProfilePalette.deepPlum)
-            HStack {
-                ForEach(pronounOptions, id: \.self) { option in
-                    Button { viewModel.pronouns = option } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: viewModel.pronouns == option
-                                  ? "largecircle.fill.circle" : "circle")
-                                .foregroundStyle(ProfilePalette.deepPlum)
-                            Text(option).font(.footnote)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityAddTraits(viewModel.pronouns == option ? .isSelected : [])
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
 }
 
 #Preview {
