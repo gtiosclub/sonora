@@ -2,8 +2,8 @@
 //  SessionFeedback+Rubric.swift
 //  Sonora
 //
-//  Bridges the rubric scoring output (SessionScorer.Result) into the display
-//  model SessionFeedbackView (screen 4) renders.
+//  Bridges the rubric scoring output (SessionAnalyzer.Result) into the display
+//  model SessionFeedbackView (the summary screen) renders.
 //
 
 import SwiftUI
@@ -19,21 +19,25 @@ extension SessionFeedback {
     }
 
     /// Shown while the pipelines are still running.
-    static let loading = SessionFeedback(
-        sessionType: "Session",
-        duration: "—",
-        overallScore: 0,
-        pointsChange: 0,
-        skills: [],
-        timeline: [],
-        moment: ReviewMoment(timestamp: "0:00", message: "Analyzing…", position: 0),
-        recentScores: [0, 0],
-        progressChange: 0
-    )
+    static func loading(speechType: SpeechType) -> SessionFeedback {
+        SessionFeedback(
+            sessionType: speechType.rawValue.capitalized,
+            duration: "—",
+            overallScore: 0,
+            pointsChange: nil,
+            skills: [],
+            timeline: [],
+            moment: nil,
+            momentCount: 0,
+            recentScores: [],
+            progressChange: 0,
+            isLoading: true
+        )
+    }
 
-    /// Builds screen-4 display data from an analysis result. Shows the four
-    /// rubric categories as the skill bars; Content reads "Not scored yet" because
-    /// it needs the LLM layer.
+    /// Builds the summary screen from an analysis result. Shows the four rubric
+    /// categories as skill bars; Content reads "Not scored yet" when the on-device
+    /// LLM isn't available.
     static func make(
         _ result: SessionAnalyzer.Result,
         speechType: SpeechType,
@@ -44,37 +48,58 @@ extension SessionFeedback {
             categoryBar("Speaking clarity", scores.clarity),
             categoryBar("Confidence", scores.confidence),
             categoryBar("Engaging", scores.engagement),
-            // Content comes from the on-device LLM; unavailable on some devices.
             scores.content.map { categoryBar("Content", $0) } ?? pendingBar("Content")
         ]
 
         let duration = max(result.transcript.words.last?.end ?? 0, 1)
-        let moment: ReviewMoment
-        if let first = result.report.findings.first {
+        let findings = result.report.findings
+
+        var moment: ReviewMoment?
+        var timeline: [TimelineSegment] = []
+        if let featured = featuredFinding(in: findings) {
+            let start = min(max(featured.start / duration, 0), 1)
+            // Highlight the moment's stretch, at least 6% wide so it's visible.
+            let width = max(featured.duration / duration, 0.06)
+            let lo = max(start - (featured.duration > 0 ? 0 : width / 2), 0)
+            let hi = min(lo + width, 1)
+            timeline = [TimelineSegment(start: lo, end: hi, color: FeedbackColor.yellow)]
             moment = ReviewMoment(
-                timestamp: first.start.asClock,
-                message: first.message,
-                position: min(max(first.start / duration, 0), 1)
+                finding: featured,
+                timestamp: featured.start.asClock,
+                message: featured.message,
+                position: start
             )
-        } else {
-            moment = ReviewMoment(timestamp: "0:00", message: "No moments flagged — nice work!", position: 0)
         }
 
         return SessionFeedback(
             sessionType: speechType.rawValue.capitalized,
             duration: duration.asSpoken,
             overallScore: result.overall,
-            pointsChange: trend?.pointsChange ?? 0,
+            pointsChange: trend?.pointsChange,
             skills: skills,
-            timeline: [TimelineSegment(start: 0, end: 1, color: Theme.blueLight)],
+            timeline: timeline,
             moment: moment,
-            // Real history when we have it; otherwise a flat placeholder at the current score.
-            recentScores: trend?.recentScores ?? Array(repeating: Double(result.overall), count: 6),
+            momentCount: findings.count,
+            recentScores: trend?.recentScores ?? [],
             progressChange: trend?.progressChange ?? 0
         )
     }
 
     // MARK: - Helpers
+
+    /// The moment to feature on the summary: the earliest one of the most important
+    /// kind present, so a pace or eye-contact issue beats a single "um".
+    static func featuredFinding(in findings: [Finding]) -> Finding? {
+        let priority: [Finding.Kind] = [
+            .rushed, .lookAway, .pause, .hedge, .repetition, .mumble, .volume, .filler, .lowEyeContact, .other
+        ]
+        for kind in priority {
+            if let match = findings.filter({ $0.resolvedKind == kind }).min(by: { $0.start < $1.start }) {
+                return match
+            }
+        }
+        return nil
+    }
 
     private static func categoryBar(_ name: String, _ value: Int) -> SkillMetric {
         let good = value >= 80
@@ -82,8 +107,8 @@ extension SessionFeedback {
             name: name,
             progress: Double(value) / 100,
             valueLabel: "\(value)",
-            barColor: good ? Theme.blue : Theme.orange,
-            labelColor: good ? Theme.blue : Theme.orangeText
+            barColor: good ? FeedbackColor.olive : FeedbackColor.yellow,
+            labelColor: good ? FeedbackColor.oliveText : FeedbackColor.rustText
         )
     }
 
@@ -92,8 +117,8 @@ extension SessionFeedback {
             name: name,
             progress: 0,
             valueLabel: "Not scored yet",
-            barColor: Theme.track,
-            labelColor: Theme.textSecondary
+            barColor: FeedbackColor.track,
+            labelColor: FeedbackColor.plumSecondary
         )
     }
 }
