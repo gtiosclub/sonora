@@ -111,6 +111,31 @@ final class ProfileViewModel: ObservableObject {
         badge.category == .streak ? badge.target <= streakTier : earnedIDs.contains(badge.id)
     }
 
+    /// When each drill/session badge was earned, keyed by badge ID.
+    @Published private(set) var earnedDates: [String: Date] = [:]
+    /// The saved streak badge: only the highest tier reached keeps its date.
+    @Published private(set) var heldStreakTier = 0
+    @Published private(set) var heldStreakEarnedAt: Date?
+
+    /// When the badge was earned, if known. Lower streak tiers have no date of their own.
+    func earnedDate(for badge: AchievementDefinition) -> Date? {
+        guard isEarned(badge) else { return nil }
+        if badge.category == .streak {
+            return badge.target == heldStreakTier ? heldStreakEarnedAt : nil
+        }
+        return earnedDates[badge.id]
+    }
+
+    /// The user's current total for the badge's category, to show progress toward it.
+    func progress(for badge: AchievementDefinition) -> Int {
+        switch badge.category {
+        case .drills: completedDrills ?? profile.totalDrills
+        case .sessions: completedSessions ?? profile.totalSessions
+        case .streak: streak
+        case .weeklyWins: 0
+        }
+    }
+
     /// Completed sessions, counted from the same list Past sessions shows.
     /// Falls back to the stored profile total until it loads.
     @Published private(set) var completedSessions: Int?
@@ -207,6 +232,8 @@ final class ProfileViewModel: ObservableObject {
         do {
             let held = try await StreakAchievementService.fetchStreakAchievement(userId: profile.id)
             let heldTier = held.flatMap(StreakAchievementService.streakAchievement(for:))?.target ?? 0
+            heldStreakTier = heldTier
+            heldStreakEarnedAt = held?.earnedAt
             streakTier = max(heldTier, StreakAchievementService.streakAchievement(for: streak)?.target ?? 0)
         } catch {
             // Couldn't read it: go by the streak itself.
@@ -234,6 +261,7 @@ final class ProfileViewModel: ObservableObject {
         }
         let earned = (try? await AchievementService.fetchEarned(userId: profile.id)) ?? []
         earnedIDs = Set(earned.map(\.achievementId))
+        earnedDates = Dictionary(earned.map { ($0.achievementId, $0.earnedAt) }, uniquingKeysWith: min)
 
         if let scores = try? await SessionScoreHistoryStore().history(forUserID: profile.id),
            !scores.isEmpty {
