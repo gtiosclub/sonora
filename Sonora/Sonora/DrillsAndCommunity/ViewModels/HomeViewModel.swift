@@ -13,14 +13,18 @@ import Observation
 final class HomeViewModel {
     private(set) var progress: UserProgress?
     private(set) var skillProfile: SkillProfile?
-    private(set) var recentSession: Session?
+    /// The three most-recent completed sessions (newest first).
+    private(set) var recentSessions: [Session] = []
+
+    /// Convenience: the single most-recent session (used by legacy callers).
+    var recentSession: Session? { recentSessions.first }
 
     func load(userId: String) async {
         async let progress = try? UserProgressService.fetch(for: userId)
         // Old SkillProfile docs may not decode; fall back to the sign-up defaults (same as UserProgressService)
         async let skillProfile = (try? SkillProfileService.fetch(for: userId)) ?? SkillProfile.makeNew(userId: userId)
-        async let recentSession = try? Self.fetchRecentSession(userId: userId)
-        (self.progress, self.skillProfile, self.recentSession) = await (progress, skillProfile, recentSession)
+        async let recentSessions = (try? Self.fetchRecentSessions(userId: userId)) ?? []
+        (self.progress, self.skillProfile, self.recentSessions) = await (progress, skillProfile, recentSessions)
     }
 
     private var allSkills: [(name: String, score: Int)] {
@@ -39,8 +43,8 @@ final class HomeViewModel {
         Array(allSkills.sorted { $0.1 < $1.1 }.prefix(2))
     }
 
-    /// The user's latest completed session
-    private static func fetchRecentSession(userId: String) async throws -> Session? {
+    /// The user's three most-recent completed sessions, newest first.
+    private static func fetchRecentSessions(userId: String, limit: Int = 3) async throws -> [Session] {
         let snapshot = try await Firestore.firestore().collection("Sessions")
             .whereField("participants", arrayContains: userId)
             .getDocuments()
@@ -50,6 +54,19 @@ final class HomeViewModel {
         return snapshot.documents
             .compactMap { try? decodeSession($0) }
             .filter { $0.status == .completed }
-            .max { ($0.startTime ?? $0.createdAt) < ($1.startTime ?? $1.createdAt) }
+            .sorted { ($0.startTime ?? $0.createdAt) > ($1.startTime ?? $1.createdAt) }
+            .prefix(limit)
+            .map { $0 }
+    }
+
+    /// All completed sessions for a user, newest first (used by the full history list).
+    static func fetchAllSessions(userId: String) async throws -> [Session] {
+        let snapshot = try await Firestore.firestore().collection("Sessions")
+            .whereField("participants", arrayContains: userId)
+            .getDocuments()
+        return snapshot.documents
+            .compactMap { try? decodeSession($0) }
+            .filter { $0.status == .completed }
+            .sorted { ($0.startTime ?? $0.createdAt) > ($1.startTime ?? $1.createdAt) }
     }
 }
