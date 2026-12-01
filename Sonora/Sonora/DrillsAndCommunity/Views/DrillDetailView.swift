@@ -147,11 +147,9 @@ struct DrillDetailView: View {
         .navigationDestination(item: $feedback) { feedback in
             DrillFeedbackView(
                 feedback: feedback,
-                onDone: { self.feedback = nil },
-                onAnotherDrill: {
-                    self.feedback = nil
-                    Task { await getDifferentDrill() }
-                }
+                // "Next recommended drill" lands them on a fresh drill back on this screen.
+                onNextDrill: { Task { await getDifferentDrill() } }
+                // Retry / Back to library just pop back to this drill for now.
             )
         }
     }
@@ -172,7 +170,8 @@ struct DrillDetailView: View {
                 coachNote: drillText,
                 sourceSession: session
             )
-            feedback = .make(from: outcome)
+            let initial = auth.currentUser?.username.first.map { String($0).uppercased() }
+            feedback = .make(from: outcome, userInitial: initial)
         } catch {
             print("Drill completion failed: \(error.localizedDescription)")
         }

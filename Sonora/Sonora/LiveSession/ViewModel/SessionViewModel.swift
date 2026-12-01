@@ -457,7 +457,7 @@ func decodeSession(_ document: DocumentSnapshot) throws -> Session {
         analysis: data["analysis"] as? String,
         scores: data["scores"] as? [Int],
         video: data["video"] as? String, 
-        videos: data["videos"] as? [String]
+        videos: data["videos"] as? [String: String]
     )
 }
 
