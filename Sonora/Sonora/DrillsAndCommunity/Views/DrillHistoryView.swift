@@ -111,9 +111,15 @@ struct DrillHistoryView: View {
     }
 }
 
-/// One past drill: what it was, the coach's note, and what it earned.
+/// One past drill: what it was, the recorded response, the coach's note, and what it
+/// earned. The drill (with its recording) can be posted to the feed from here.
 struct DrillHistoryDetailView: View {
     let drill: Drill
+
+    @State private var showPost = false
+    @State private var posted = false
+    // lazy inside PostService, so this doesn't touch Firebase until posting
+    @State private var postService = PostService()
 
     var body: some View {
         ScrollView {
@@ -126,6 +132,14 @@ struct DrillHistoryDetailView: View {
                     message: drill.prompt,
                     badge: drill.date.formatted(date: .abbreviated, time: .shortened)
                 )
+
+                if let path = drill.recordingPath {
+                    VStack(alignment: .leading, spacing: 10) {
+                        DrillSectionHeader("Your response")
+                        DrillRecordingPlayer(path: path, isVideo: drill.recordingIsVideo ?? false)
+                    }
+                    .drillCard()
+                }
 
                 if !drill.summary.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
@@ -159,12 +173,35 @@ struct DrillHistoryDetailView: View {
                 if !drill.results.isEmpty {
                     textCard("Results", drill.results)
                 }
+
+                Button {
+                    showPost = true
+                } label: {
+                    Label(posted ? "Posted" : drill.recordingPath == nil ? "Post this drill" : "Post your recording",
+                          systemImage: posted ? "checkmark" : "square.and.arrow.up")
+                }
+                .buttonStyle(DrillPrimaryButtonStyle())
+                .disabled(posted)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
         }
         .background(HomeColor.background.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
+        .sheet(isPresented: $showPost) {
+            NewPostView(
+                postService: postService,
+                title: drill.recordingPath == nil ? "Post drill" : "Post recording",
+                draft: NewPost(
+                    content: "",
+                    kind: .drillCompleted,
+                    snapshot: drill.postSnapshot,
+                    drillId: drill.id,
+                    recordingPath: drill.recordingPath,
+                    recordingIsVideo: drill.recordingIsVideo
+                )
+            ) { _ in posted = true }
+        }
     }
 
     private func detailRow(_ label: String, _ value: String) -> some View {
@@ -193,6 +230,11 @@ struct DrillHistoryDetailView: View {
 }
 
 extension Drill {
+    /// The pill on a post of this drill, e.g. "Closing Statement · 82/100".
+    var postSnapshot: String {
+        results.isEmpty ? subSkill : "\(subSkill) · \(skill.score)/100"
+    }
+
     /// The icon of this drill's type (e.g. a flag for a closing statement).
     var kindIcon: String {
         mode.drillOptions.first { $0.rawValue == (drillKind ?? taskType?.rawValue) }?.icon

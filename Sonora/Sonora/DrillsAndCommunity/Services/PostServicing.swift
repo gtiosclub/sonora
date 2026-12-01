@@ -35,6 +35,9 @@ struct NewPost {
     var drillId: String? = nil
     var sessionId: String? = nil
     var badgeId: String? = nil
+    /// A drill recording to attach (see Drill.recordingPath).
+    var recordingPath: String? = nil
+    var recordingIsVideo: Bool? = nil
 }
 
 protocol PostServicing {
@@ -106,7 +109,9 @@ actor MockPostService: PostServicing {
                         cheers: [], commentCount: 0, date: Date(), visibility: newPost.visibility,
                         content: content, kind: newPost.kind, snapshot: newPost.snapshot,
                         associatedDrillId: newPost.drillId, associatedSessionId: newPost.sessionId,
-                        associatedBadgeID: newPost.badgeId)
+                        associatedBadgeID: newPost.badgeId,
+                        recordingPath: newPost.recordingPath,
+                        recordingIsVideo: newPost.recordingIsVideo)
         posts.append(post)
         return post
     }

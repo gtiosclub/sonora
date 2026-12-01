@@ -114,6 +114,10 @@ struct PostCard: View {
                     .background(HomeColor.yellow, in: Capsule())
             }
 
+            if let path = post.recordingPath {
+                DrillRecordingPlayer(path: path, isVideo: post.recordingIsVideo ?? false)
+            }
+
             HStack(spacing: 8) {
                 Button(action: onCheer) {
                     Label("Cheer · \(post.cheers.count)", systemImage: isCheered ? "hands.clap.fill" : "hands.clap")

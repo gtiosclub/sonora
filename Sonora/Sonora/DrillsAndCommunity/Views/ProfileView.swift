@@ -129,10 +129,15 @@ struct ProfileView: View {
                             .font(.caption)
                             .foregroundStyle(ProfilePalette.secondaryText)
                     }
-                    ForEach([AchievementDefinition.Category.drills, .sessions], id: \.self) { category in
-                        Text(category == .drills ? "Drill badges" : "Session badges")
+                    ForEach([AchievementDefinition.Category.drills, .sessions, .streak], id: \.self) { category in
+                        Text(badgeHeading(category))
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(ProfilePalette.secondaryText)
+                        if category == .streak {
+                            Text("Kept while your daily drill streak lasts.")
+                                .font(.caption)
+                                .foregroundStyle(ProfilePalette.secondaryText)
+                        }
 
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 72))], spacing: 12) {
                             ForEach(viewModel.allBadges.filter { $0.category == category }) { badge in
@@ -296,5 +301,14 @@ struct ProfileView: View {
     NavigationStack {
         ProfileView(viewModel: ProfileViewModel(profile: exampleUserProfile, streak: 5),
                     friendshipService: MockFriendshipService())
+    }
+}
+
+private func badgeHeading(_ category: AchievementDefinition.Category) -> String {
+    switch category {
+    case .drills: "Drill badges"
+    case .sessions: "Session badges"
+    case .streak: "Streak badges"
+    case .weeklyWins: "Weekly wins"
     }
 }

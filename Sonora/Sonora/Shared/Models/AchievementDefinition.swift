@@ -21,5 +21,8 @@ struct AchievementDefinition: Identifiable, Codable, Equatable {
         case sessions
         case drills
         case weeklyWins
+        /// Daily drill streak (5, 10, 15... days). Held while the streak lasts; synced
+        /// by StreakAchievementService, not by AchievementService.evaluate.
+        case streak
     }
 }
