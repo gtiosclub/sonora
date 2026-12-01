@@ -44,7 +44,8 @@ protocol PostServicing {
     /// Deletes one of the signed-in user's posts, with its comments.
     func deletePost(id: String) async throws
 
-    /// The signed-in user's posts and their friends' posts, newest first.
+    /// The signed-in user's posts, their friends' posts and anyone's posts shared
+    /// with everyone, newest first.
     func feed(limit: Int) async throws -> [Post]
     /// One user's posts, newest first. Friends see all of them; anyone else sees
     /// only the ones shared with everyone.

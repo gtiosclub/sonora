@@ -52,6 +52,8 @@ struct SessionFeedbackView: View {
     var transcript: Transcript = Transcript(words: [])
     var report: AnalysisReport = SpeechReportBuilder().buildReport(from: Transcript(words: []))
     var videoURL: URL? = nil
+    /// Extra buttons under Progress (e.g. Share / Rematch when opened from Past sessions).
+    var actions: AnyView? = nil
 
     @State private var showTranscript = false
     /// Moment to open the transcript screen on (Moments tab). Nil = Transcript tab.
@@ -69,6 +71,7 @@ struct SessionFeedbackView: View {
                 section("Skill breakdown") { skillCard }
                 section("Moments to review") { momentCard }
                 section("Progress") { progressCard }
+                if let actions { actions }
             }
             .padding(.horizontal, 24)
             .padding(.top, 8)

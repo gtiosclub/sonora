@@ -8,173 +8,176 @@
 
 import SwiftUI
 
+/// Past sessions (opened from Profile): every completed session, newest first.
+/// Same look as Past drills. Tap one for its analysis.
 struct SessionHistoryView: View {
-    @Environment(AuthManager.self) private var auth
+    private enum LoadState { case loading, loaded, failed }
 
+    @Environment(AuthManager.self) private var auth
     @State private var sessions: [Session] = []
-    @State private var isLoading = true
-    @State private var errorMessage: String?
     @State private var opponentNames: [String: String] = [:]
-    @State private var rematchingSessionID: String?
-    @State private var rematchMessage: String?
+    /// This user's overall score per session id, for sessions that have been analyzed.
+    @State private var overalls: [String: Int] = [:]
+    @State private var state: LoadState = .loading
 
     // No NavigationStack here: it's pushed from screens that already have one
     // (Profile, Developer tools), and a nested stack breaks navigation.
     var body: some View {
-        Group {
-            if isLoading {
-                ProgressView("Loading sessions...")
-            } else if let errorMessage {
-                ContentUnavailableView(
-                    "Unable to Load Sessions",
-                    systemImage: "exclamationmark.triangle",
-                    description: Text(errorMessage)
-                )
-            } else if sessions.isEmpty {
-                ContentUnavailableView(
-                    "No Recent Sessions",
-                    systemImage: "clock",
-                    description: Text("Your completed sessions will appear here.")
-                )
-            } else {
-                List(sessions) { session in
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(session.mode.rawValue.capitalized)
-                            .font(.headline)
-                        
-                        Text(opponentNames[session.id] ?? "Loading opponent...")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                DrillTopBar(title: "Past sessions")
 
-                        Text(session.createdAt, style: .date)
+                switch state {
+                case .loading:
+                    ProgressView().tint(HomeColor.purple).frame(maxWidth: .infinity).padding(.top, 40)
+                case .failed:
+                    VStack(spacing: 8) {
+                        Text("Couldn't load your sessions.")
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                        
-                        NavigationLink {
-                            SavedSessionAnalysisView(session: session)
-                        } label: {
-                            Label("View Analysis", systemImage: "chart.bar.xaxis")
-                        }
-                        
-                        if session.opponentType == .human {
-                            Button {
-                                Task {
-                                    await rematch(session: session)
-                                }
-                            } label: {
-                                if rematchingSessionID == session.id {
-                                    ProgressView()
-                                } else {
-                                    Text("Rematch")
-                                }
+                            .foregroundStyle(HomeColor.inactive)
+                        Button("Try again") { Task { await load() } }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(HomeColor.purple)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .drillCard()
+                case .loaded where sessions.isEmpty:
+                    HStack(spacing: 14) {
+                        Tuxley(mood: .thinking)
+                            .frame(width: 52, height: 60)
+                        Text("No sessions yet. Finished sessions will show up here.")
+                            .font(.subheadline)
+                            .foregroundStyle(HomeColor.inactive)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .drillCard()
+                case .loaded:
+                    VStack(spacing: 0) {
+                        ForEach(Array(sessions.enumerated()), id: \.element.id) { index, session in
+                            if index > 0 {
+                                Divider().padding(.leading, 60)
                             }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(rematchingSessionID != nil)
+                            NavigationLink {
+                                SavedSessionAnalysisView(
+                                    session: session,
+                                    opponentName: session.opponentType == .human
+                                        ? opponentNames[session.id] : nil
+                                )
+                            } label: {
+                                row(session)
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
-                    .padding(.vertical, 6)
+                    .background(.white, in: RoundedRectangle(cornerRadius: 16))
+                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(HomeColor.border.opacity(0.7)))
                 }
             }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
         }
-        .navigationTitle("Recent Sessions")
-        .alert(
-            "Rematch",
-            isPresented: Binding(
-                get: { rematchMessage != nil },
-                set: { if !$0 { rematchMessage = nil } }
-            )
-        ) {
-            Button("OK") {
-                rematchMessage = nil
+        .background(HomeColor.background.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
+        .task { await load() }
+        .refreshable { await load() }
+    }
+
+    private func row(_ session: Session) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: session.mode.icon)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(HomeColor.purple)
+                .frame(width: 34, height: 34)
+                .background(Color(hex: 0xEDEBF8), in: Circle())
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title(for: session))
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(HomeColor.text)
+                    .lineLimit(1)
+                Text(subtitle(for: session))
+                    .font(.caption)
+                    .foregroundStyle(HomeColor.inactive)
+                    .lineLimit(1)
             }
-        } message: {
-            Text(rematchMessage ?? "")
+            Spacer(minLength: 8)
+            if let overall = overalls[session.id] {
+                Text("\(overall)")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(HomeColor.purple)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(HomeColor.lavender.opacity(0.45), in: Capsule())
+                    .accessibilityLabel("Score \(overall) out of 100")
+            }
+            Image(systemName: "chevron.right")
+                .font(.caption2.bold())
+                .foregroundStyle(HomeColor.inactive)
         }
-        .task {
-            await loadSessions()
-        }
-    }
-    
-    private func rematch(session: Session) async {
-        guard let currentUserID = auth.userID else {
-            rematchMessage = "You must be signed in to rematch."
-            return
-        }
-
-        guard let opponentID = session.participants.first(where: {
-            $0 != currentUserID
-        }) else {
-            rematchMessage = "Could not find your previous opponent."
-            return
-        }
-        if session.mode == .debate &&
-            (session.prompt?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) {
-            rematchMessage = "This debate has no saved question, so a rematch cannot be created."
-            return
-        }
-        
-        rematchingSessionID = session.id
-        defer { rematchingSessionID = nil }
-
-        do {
-            _ = try await inviteFriendToSession(
-                fromUserId: currentUserID,
-                toUserId: opponentID,
-                mode: session.mode,
-                prompt: session.prompt
-            )
-
-            rematchMessage = "Rematch invitation sent!"
-
-        } catch {
-            rematchMessage = "Failed to send invitation: \(error.localizedDescription)"
-        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .contentShape(Rectangle())
     }
 
-    private func opponentName(for session: Session) async -> String {
-        if session.opponentType == .ai {
-            return "AI Opponent"
-        }
-
-        guard let currentUserID = auth.userID,
-              let opponentID = session.participants.first(where: { $0 != currentUserID })
-        else {
-            return "Unknown Opponent"
-        }
-
-        do {
-            let opponent = try await UserService.fetch(userID: opponentID)
-            return opponent?.username ?? "Unknown Opponent"
-        } catch {
-            return "Unknown Opponent"
-        }
+    /// "Interview" or "Debate vs alex".
+    private func title(for session: Session) -> String {
+        let opponent = session.opponentType == .ai ? "AI" : opponentNames[session.id]
+        return opponent.map { "\(session.mode.title) vs \($0)" } ?? session.mode.title
     }
 
-    private func loadSessions() async {
+    /// "Nov 28, 2026 · 6 min" (the length only when it was recorded).
+    private func subtitle(for session: Session) -> String {
+        let date = session.sortDate.formatted(date: .abbreviated, time: .omitted)
+        guard let seconds = session.durationSeconds, seconds >= 60 else { return date }
+        return "\(date) · \(Int(seconds / 60)) min"
+    }
+
+    private func load() async {
         guard let userID = auth.userID else {
-            errorMessage = "You must be signed in to view your sessions."
-            isLoading = false
+            state = .failed
+            return
+        }
+        if sessions.isEmpty { state = .loading }
+        do {
+            sessions = try await SessionHistoryService.fetchCompletedSessions(userID: userID)
+            state = .loaded
+        } catch {
+            print("Loading past sessions failed: \(error)")
+            state = sessions.isEmpty ? .failed : .loaded
             return
         }
 
-        isLoading = true
-        errorMessage = nil
+        // Names and scores fill in after the list is up.
+        async let names = Self.opponentNames(for: sessions, currentUserID: userID)
+        async let scores = (try? await SessionHistoryService.skillScores(userID: userID)) ?? []
+        opponentNames = await names
+        let modes = Dictionary(sessions.map { ($0.id, $0.mode) }, uniquingKeysWith: { a, _ in a })
+        overalls = Dictionary(await scores.map { score in
+            let speechType = modes[score.id]?.speechType ?? .interview
+            return (score.id, Int(SessionReviewModel.overall(of: score, speechType: speechType).rounded()))
+        }, uniquingKeysWith: { a, _ in a })
+    }
 
-        do {
-            sessions = try await SessionHistoryService
-                .fetchCompletedSessions(userID: userID)
-
-            opponentNames = [:]
-
-            for session in sessions {
-                let name = await opponentName(for: session)
-                opponentNames[session.id] = name
+    /// Opponent usernames, fetched once per opponent rather than once per session.
+    private static func opponentNames(for sessions: [Session], currentUserID: String) async -> [String: String] {
+        let opponentIDs = Set(sessions.compactMap { session -> String? in
+            guard session.opponentType == .human else { return nil }
+            return session.participants.first { $0 != currentUserID }
+        })
+        let usernames: [String: String] = await withTaskGroup(of: (String, String?).self) { group in
+            for id in opponentIDs {
+                group.addTask { (id, try? await UserService.fetch(userID: id)?.username) }
             }
-
-        } catch {
-            errorMessage = error.localizedDescription
+            var found: [String: String] = [:]
+            for await (id, name) in group { if let name { found[id] = name } }
+            return found
         }
-
-        isLoading = false
+        var names: [String: String] = [:]
+        for session in sessions where session.opponentType == .human {
+            if let id = session.participants.first(where: { $0 != currentUserID }),
+               let name = usernames[id] {
+                names[session.id] = name
+            }
+        }
+        return names
     }
 }

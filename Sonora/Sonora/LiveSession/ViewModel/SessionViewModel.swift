@@ -451,13 +451,17 @@ func decodeSession(_ document: DocumentSnapshot) throws -> Session {
         createdAt: createdAt,
         durationSeconds: data["durationSeconds"] as? Double,
         topic: nil,
-        sessionSkillScore: nil,
+        // Keep the scores even when another field stops the full decode, so the
+        // heatmap and history still see them.
+        sessionSkillScore: (data["sessionSkillScore"] as? [String: Any])
+            .flatMap { try? Firestore.Decoder().decode(SessionSkillScore.self, from: $0) },
         summary: data["summary"] as? String,
         prompt: data["prompt"] as? String,
         analysis: data["analysis"] as? String,
         scores: data["scores"] as? [Int],
-        video: data["video"] as? String, 
-        videos: data["videos"] as? [String: String]
+        video: data["video"] as? String,
+        videos: data["videos"] as? [String: String],
+        transcript: data["transcript"] as? String
     )
 }
 
@@ -564,13 +568,14 @@ func completeSession(sessionID: String) async throws {
         "status": "completed"
     ])
 
-    // Increment session count for each participant
+    // Increment session count for each participant. "totalSessions" is the field the
+    // profile reads (the old "sessionCount" field was never read anywhere).
     if let participants = document.get("participants") as? [String] {
         for userId in participants {
             let userRef = db.collection("Users").document(userId)
 
             try await userRef.setData([
-                "sessionCount": FieldValue.increment(Int64(1))
+                "totalSessions": FieldValue.increment(Int64(1))
             ], merge: true)
         }
     }

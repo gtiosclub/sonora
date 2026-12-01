@@ -44,6 +44,8 @@ final class OtherUserProfileViewModel: ObservableObject {
             case .none:
                 status = .requestSent                       // optimistic
                 try await service.sendRequest(to: userId)
+                // If they'd already sent you a request, sending one back made you friends.
+                if let current = try? await service.status(with: userId) { status = current }
             case .requestSent:
                 status = .none
                 try await service.cancelRequest(to: userId)

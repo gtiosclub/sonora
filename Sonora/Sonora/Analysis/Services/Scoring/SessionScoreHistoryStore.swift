@@ -1,17 +1,11 @@
 import FirebaseFirestore
 
 struct SessionScoreHistoryStore {
+    /// This user's scores for every completed session, oldest to newest.
+    /// Reads the same sessions as Past sessions (SessionHistoryService), so the
+    /// heatmap and the history list always match.
     func history(forUserID userID: String) async throws -> [SessionSkillScore] {
-        let snapshot = try await Firestore.firestore()
-            .collection("Sessions")
-            .whereField("participants", arrayContains: userID)
-            .whereField("status", isEqualTo: Session.Status.completed.rawValue)
-            .getDocuments()
-
-        return snapshot.documents
-            .compactMap { try? decodeSession($0) }
-            .sorted { $0.createdAt < $1.createdAt }
-            .compactMap { $0.sessionSkillScore }
+        try await SessionHistoryService.skillScores(userID: userID)
     }
 }
 

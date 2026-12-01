@@ -112,7 +112,18 @@ struct LeaderboardView: View {
                     VStack(spacing: 0) {
                         ForEach(Array(board.entries.enumerated()), id: \.element.id) { index, entry in
                             if index > 0 { Divider().overlay(HomeColor.border.opacity(0.5)) }
-                            LeaderboardRow(entry: entry, isYou: entry.userId == board.currentUser.userId)
+                            let isYou = entry.userId == board.currentUser.userId
+                            if isYou {
+                                LeaderboardRow(entry: entry, isYou: true)
+                            } else {
+                                NavigationLink {
+                                    UserProfileDestination(userId: entry.userId)
+                                } label: {
+                                    LeaderboardRow(entry: entry, isYou: false)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityHint("Opens \(entry.username)'s profile")
+                            }
                         }
                     }
                     .padding(.vertical, 4)
@@ -192,10 +203,16 @@ struct LeaderboardRow: View {
                 .font(.system(size: 14, weight: .bold))
                 .foregroundStyle(HomeColor.text)
                 .monospacedDigit()
+            if !isYou {
+                Image(systemName: "chevron.right")
+                    .font(.caption2.bold())
+                    .foregroundStyle(HomeColor.inactive)
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .background(isYou ? Color(hex: 0xEDEBF8) : .clear)
+        .contentShape(Rectangle())
     }
 
     /// Gold / silver / bronze circles for the top 3, plain numbers after that.
