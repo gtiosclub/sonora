@@ -358,14 +358,3 @@ extension SessionFeedback {
         )
     }
 }
-
-extension Session.Mode {
-    /// The rubric used to score this kind of session.
-    var speechType: SpeechType {
-        switch self {
-        case .interview: .interview
-        case .debate: .debate
-        case .speech: .presentation
-        }
-    }
-}
