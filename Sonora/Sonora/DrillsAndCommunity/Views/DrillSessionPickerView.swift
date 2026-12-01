@@ -9,6 +9,7 @@ import SwiftUI
 /// is based on, or do it without one (the drill's practice prompt).
 struct DrillSessionPickerView: View {
     @Environment(AuthManager.self) private var auth
+    @Environment(\.dismiss) private var dismiss
 
     /// The drill picked in the library, with its practice prompt.
     let starter: StarterDrill
@@ -103,7 +104,8 @@ struct DrillSessionPickerView: View {
                     session: session,
                     responseMode: .audio,
                     drill: generated.drill,
-                    drillText: generated.drillContext
+                    drillText: generated.drillContext,
+                    onBackToLibrary: { dismiss() }
                 )
             } else {
                 DrillDetailView(
@@ -112,7 +114,8 @@ struct DrillSessionPickerView: View {
                     alternatives: alternatives,
                     responseMode: .audio,
                     drill: starter.drill,
-                    drillText: starter.coachNote
+                    drillText: starter.coachNote,
+                    onBackToLibrary: { dismiss() }
                 )
             }
         }

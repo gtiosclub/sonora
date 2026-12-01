@@ -41,6 +41,13 @@ struct Drill: Identifiable, Equatable, Codable {
     var taskType: DrillTaskType?
     /// rawValue of the drill type for any mode (DrillTaskType, InterviewDrillType, PresentationDrillType)
     var drillKind: String? = nil
+
+    /// The recorded response in storage (a RecordingUploader path, e.g.
+    /// "drills/{uid}/{id}.mov"). nil for drills saved before recordings were kept,
+    /// or when the upload failed.
+    var recordingPath: String? = nil
+    /// true = video (.mov), false = audio only (.m4a).
+    var recordingIsVideo: Bool? = nil
     
 
 }

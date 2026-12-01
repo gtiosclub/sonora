@@ -38,7 +38,9 @@ final class PostService: PostServicing {
             snapshot: newPost.snapshot,
             associatedDrillId: newPost.drillId,
             associatedSessionId: newPost.sessionId,
-            associatedBadgeID: newPost.badgeId
+            associatedBadgeID: newPost.badgeId,
+            recordingPath: newPost.recordingPath,
+            recordingIsVideo: newPost.recordingPath == nil ? nil : newPost.recordingIsVideo
         )
         try ref.setData(from: post)
         return post
