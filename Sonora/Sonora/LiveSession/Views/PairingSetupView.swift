@@ -215,7 +215,11 @@ struct PairingSetupView: View {
                         handleInvitationUpdate(updatedSession)
                     }
                 case .active(let session):
-                    LiveSessionView(session: session)
+                    if session.opponentType == .ai && session.mode == .debate {
+                        AIDebateSessionView(session: session)
+                    } else {
+                        LiveSessionView(session: session)
+                    }
                 }
             }
         }
