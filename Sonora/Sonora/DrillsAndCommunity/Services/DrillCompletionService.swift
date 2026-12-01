@@ -20,6 +20,7 @@ enum DrillCompletionService {
     ///   - results: a short summary of how the response scored.
     ///   - skillScore: the drilled skill's score on the response (0...100).
     ///   - improvement: how much the drilled skill improved vs the source session.
+    ///   - recordingPath: where the recorded response was uploaded, if it was.
     static func complete(
         userId: String,
         mode: Session.Mode,
@@ -32,6 +33,8 @@ enum DrillCompletionService {
         results: String = "",
         skillScore: Int? = nil,
         improvement: Int = 0,
+        recordingPath: String? = nil,
+        recordingIsVideo: Bool? = nil,
         date: Date = Date()
     ) async throws -> Outcome {
         var skill = targetSkill(from: sourceSession)
@@ -55,7 +58,9 @@ enum DrillCompletionService {
             topic: sourceSession?.topic,
             prompt: prompt,
             taskType: kind as? DrillTaskType,
-            drillKind: kind.rawValue
+            drillKind: kind.rawValue,
+            recordingPath: recordingPath,
+            recordingIsVideo: recordingPath == nil ? nil : recordingIsVideo
         )
 
         // Users/{uid}/Drills/{drillId}

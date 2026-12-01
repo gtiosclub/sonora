@@ -271,6 +271,9 @@ final class DrillRecordingModel {
     private let audio = DrillAudioRecorder()
     /// The last finished recording, kept so a failed analysis can be retried.
     private var recording: (url: URL, seconds: Double)?
+    /// Where the current recording was uploaded, so retrying a failed save doesn't
+    /// upload it again.
+    private var uploadedPath: String?
     private var autoStop: Task<Void, Never>?
 
     init(responseMode: DrillResponseMode) {
@@ -339,6 +342,7 @@ final class DrillRecordingModel {
             return
         }
         recording = (url, seconds)
+        uploadedPath = nil
         phase = .recorded(url, seconds: seconds)
     }
 
@@ -346,6 +350,7 @@ final class DrillRecordingModel {
     func reset() async {
         if let url = recording?.url { try? FileManager.default.removeItem(at: url) }
         recording = nil
+        uploadedPath = nil
         canRetryAnalysis = false
         if camera != nil, !cameraReady {
             phase = .preparing
@@ -378,6 +383,20 @@ final class DrillRecordingModel {
             return nil
         }
 
+        // Keep the recording so it can be replayed in Past drills and posted.
+        // Best-effort: the drill still saves if the upload fails.
+        if uploadedPath == nil {
+            phase = .analyzing("Saving your recording…")
+            let ext = recording.url.pathExtension.isEmpty ? "m4a" : recording.url.pathExtension
+            let path = "drills/\(userId)/\(UUID().uuidString).\(ext)"
+            do {
+                try await RecordingUploader.upload(file: recording.url, path: path)
+                uploadedPath = path
+            } catch {
+                print("Drill recording upload failed: \(error)")
+            }
+        }
+
         phase = .analyzing("Saving your drill…")
         let scores = result.report.scores
         let target = request.sourceSession?.sessionSkillScore?.weakest
@@ -396,10 +415,13 @@ final class DrillRecordingModel {
                 transcript: words.map(\.text).joined(separator: " "),
                 results: Self.resultsText(scores, overall: result.overall, summary: result.report.summary),
                 skillScore: skillScore,
-                improvement: improvement
+                improvement: improvement,
+                recordingPath: uploadedPath,
+                recordingIsVideo: camera != nil
             )
             try? FileManager.default.removeItem(at: recording.url)
             self.recording = nil
+            uploadedPath = nil
             return outcome
         } catch {
             canRetryAnalysis = true
