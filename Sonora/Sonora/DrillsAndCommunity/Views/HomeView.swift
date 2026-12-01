@@ -9,7 +9,7 @@ import SwiftUI
 
 /// Colors from the home page Figma
 enum HomeColor {
-    static let background = Color.white
+    static let background = Color(hex: 0xFFFDF7)
     static let purple = Color(hex: 0x4F4A7A)
     static let text = Color(hex: 0x1F1F24)
     static let olive = Color(hex: 0xA6B36A)
