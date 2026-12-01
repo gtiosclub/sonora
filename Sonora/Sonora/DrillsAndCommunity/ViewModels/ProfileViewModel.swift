@@ -121,16 +121,11 @@ final class ProfileViewModel: ObservableObject {
         }
 
         if let progress = try? await UserProgressService.fetch(for: profile.id) {
-            completedDrills = progress.completedDrills
-            completedSessions = progress.completedSessions // replaced by the history count below
             totalXP = progress.lifetimeXP
         } else {
             totalXP = (try? await XPService.fetchXP(for: profile.id)) ?? 0
         }
         xpLevel = XPService.level(for: totalXP)
-
-        let earned = (try? await AchievementService.fetchEarned(userId: profile.id)) ?? []
-        earnedIDs = Set(earned.map(\.achievementId))
 
         // Re-read the streak too: it's passed in once, so a drill done since then
         // wouldn't show otherwise.
@@ -138,10 +133,26 @@ final class ProfileViewModel: ObservableObject {
             streak = latest
         }
 
-        // Count sessions from the same list Past sessions shows, so the two agree.
-        if let count = try? await SessionHistoryService.completedSessionCount(userID: profile.id) {
-            completedSessions = count
+        // The same totals the badges are measured against, so a count shown here
+        // always matches the badges earned (sessions = what Past sessions lists).
+        let totals = try? await AchievementService.totals(userId: profile.id)
+        if let totals {
+            completedSessions = totals.sessions
+            completedDrills = totals.drills
         }
+
+        // Catch up on badges for milestones already reached (e.g. before badges
+        // existed, or when the check after a session or drill failed).
+        if let totals {
+            do {
+                try await AchievementService.evaluate(userId: profile.id, totals: totals)
+            } catch {
+                print("Badge check failed: \(error.localizedDescription)")
+            }
+        }
+        let earned = (try? await AchievementService.fetchEarned(userId: profile.id)) ?? []
+        earnedIDs = Set(earned.map(\.achievementId))
+
         if let scores = try? await SessionScoreHistoryStore().history(forUserID: profile.id),
            !scores.isEmpty {
             sessionScores = scores
