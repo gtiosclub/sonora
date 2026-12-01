@@ -40,89 +40,160 @@ struct PairingSetupView: View {
 
     var body: some View {
         NavigationStack(path: $router.path) {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(spacing: 0) {
 
-                Text("Join a Session")
-                    .font(.system(size: 28, weight: .bold))
-                    .foregroundStyle(HomeColor.text)
+                // Scrollable setup content
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
 
-                // Partner
-                VStack(alignment: .leading, spacing: 10) {
-                    sectionLabel("Practice Partner")
+                        // Close button
+                        HStack {
+                            Spacer()
 
-                    HStack(spacing: 12) {
-                        ForEach(practicePartners, id: \.self) { partner in
-                            partnerCard(partner)
-                        }
-                    }
-                }
-
-                // Practice type
-                VStack(alignment: .leading, spacing: 10) {
-                    sectionLabel("Practice Type")
-
-                    Menu {
-                        Picker("Practice Type", selection: $practiceType) {
-                            ForEach(practiceTypes, id: \.self) { type in
-                                Text(type).tag(type)
+                            Button {
+                                dismiss()
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(HomeColor.text)
+                                    .frame(width: 40, height: 40)
+                                    .background(.white, in: Circle())
+                                    .overlay(
+                                        Circle().stroke(
+                                            HomeColor.lavender,
+                                            lineWidth: 1
+                                        )
+                                    )
                             }
+                            .accessibilityLabel("Close")
                         }
-                    } label: {
-                        fieldLabel(practiceType, isPlaceholder: practiceType == "Select")
-                    }
-                }
 
-                // Debate topic
-                if practiceType == "Debate" {
-                    VStack(alignment: .leading, spacing: 10) {
-                        sectionLabel("Topic")
+                        // Header
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Let's Practice!")
+                                .font(.system(size: 30, weight: .bold))
+                                .foregroundStyle(HomeColor.text)
 
-                        Menu {
-                            Picker("Debate Topic", selection: $selectedDebateTopic) {
-                                ForEach(DebateTopic.allCases) { topic in
-                                    Text(topic.question).tag(topic)
+                            Text("Build confidence, one conversation at a time.")
+                                .font(.system(size: 15))
+                                .foregroundStyle(HomeColor.text.opacity(0.65))
+                        }
+
+                        // Practice partner
+                        VStack(alignment: .leading, spacing: 10) {
+                            sectionLabel("Practice Partner")
+
+                            HStack(spacing: 12) {
+                                ForEach(practicePartners, id: \.self) { partner in
+                                    partnerCard(partner)
                                 }
                             }
-                        } label: {
-                            fieldLabel(selectedDebateTopic.question, isPlaceholder: false)
                         }
+
+                        // Practice type
+                        VStack(alignment: .leading, spacing: 12) {
+                            sectionLabel("What would you like to practice?")
+
+                            Menu {
+                                Picker("Practice Type", selection: $practiceType) {
+                                    ForEach(practiceTypes, id: \.self) { type in
+                                        Text(type).tag(type)
+                                    }
+                                }
+                            } label: {
+                                fieldLabel(
+                                    practiceType == "Select"
+                                        ? "Choose a practice type"
+                                        : practiceType,
+                                    isPlaceholder: practiceType == "Select"
+                                )
+                                .frame(height: 54)
+                            }
+                        }
+
+                        // Debate topic
+                        if practiceType == "Debate" {
+                            VStack(alignment: .leading, spacing: 10) {
+                                sectionLabel("Topic")
+
+                                Menu {
+                                    Picker(
+                                        "Debate Topic",
+                                        selection: $selectedDebateTopic
+                                    ) {
+                                        ForEach(DebateTopic.allCases) { topic in
+                                            Text(topic.question).tag(topic)
+                                        }
+                                    }
+                                } label: {
+                                    fieldLabel(
+                                        selectedDebateTopic.question,
+                                        isPlaceholder: false
+                                    )
+                                }
+                            }
+                        }
+
+                        // Session length
+                        Text("Session Length: 20 mins")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(HomeColor.text)
+
+                        // Tuxley
+                        VStack(spacing: 8) {
+                            Tuxley(mood: .mic)
+                                .frame(width: 175, height: 190)
+
+                            Text("Ready to find your voice?")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(HomeColor.text)
+
+                            Text("Tuxley is cheering you on!")
+                                .font(.system(size: 13))
+                                .foregroundStyle(HomeColor.text.opacity(0.6))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
                     }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 12)
+                    .padding(.bottom, 20)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
+                .scrollIndicators(.hidden)
 
-                Text("Session Length: 20 mins")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(HomeColor.text)
-
-                Spacer()
-
+                // Fixed bottom button — outside the ScrollView
                 Button {
                     findMatch()
                 } label: {
                     HStack(spacing: 8) {
-                        if isMatching { ProgressView().tint(.white) }
-                        Text("Find a match")
-                            .font(.system(size: 15, weight: .bold))
+                        if isMatching {
+                            ProgressView()
+                                .tint(.white)
+                        }
+
+                        Text(isMatching ? "Finding a match..." : "Find a match")
+                            .font(.system(size: 17, weight: .bold))
                     }
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 48)
+                    .frame(height: 56)
                     .background(
-                        canMatch ? HomeColor.purple : HomeColor.inactive.opacity(0.5),
-                        in: RoundedRectangle(cornerRadius: 12)
+                        canMatch
+                            ? HomeColor.purple
+                            : HomeColor.inactive.opacity(0.5),
+                        in: RoundedRectangle(cornerRadius: 16)
                     )
                 }
                 .disabled(!canMatch)
+                .padding(.horizontal, 20)
+                .padding(.top, 12)
+                .padding(.bottom, 8)
+                .background(HomeColor.background)
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(HomeColor.background.ignoresSafeArea())
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Close") { dismiss() }
-                        .foregroundStyle(HomeColor.purple)
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: PairingRoute.self) { route in
                 switch route {
                 case .waiting(let matchingStartedAt):
@@ -133,20 +204,27 @@ struct PairingSetupView: View {
                     ) { session in
                         routeFromWaiting(session)
                     }
+
                 case .invitation(let session):
                     MatchFoundView(session: session) { updatedSession in
                         handleInvitationUpdate(updatedSession)
                     }
+
                 case .active(let session):
                     LiveSessionView(session: session)
                 }
             }
         }
-        .alert("Couldn't find a match", isPresented: Binding(
-            get: { matchingError != nil },
-            set: { if !$0 { matchingError = nil } }
-        )) {
-            Button("OK", role: .cancel) { matchingError = nil }
+        .alert(
+            "Couldn't find a match",
+            isPresented: Binding(
+                get: { matchingError != nil },
+                set: { if !$0 { matchingError = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) {
+                matchingError = nil
+            }
         } message: {
             Text(matchingError ?? "Please try again.")
         }
@@ -159,37 +237,93 @@ struct PairingSetupView: View {
             .font(.system(size: 16, weight: .bold))
             .foregroundStyle(HomeColor.text)
     }
-
+    
+    
     private func partnerCard(_ partner: String) -> some View {
         let isSelected = practicePartner == partner
         let isLive = partner == "Live person"
 
+        let icon = isLive ? "person.2.fill" : "sparkles"
+        let title = isLive ? "Live Person" : "AI Partner"
+        let description = isLive
+            ? "Practice with real people and build conversational skills."
+            : "Practice anytime with your personal AI conversation partner."
+
+        let accentColor = isLive ? HomeColor.olive : HomeColor.purple
+
         return Button {
-            practicePartner = partner
-        } label: {
-            VStack(alignment: .leading, spacing: 14) {
-                Image(systemName: isLive ? "person.2.fill" : "sparkles")
-                    .font(.title3)
-                Text(isLive ? "Live Person" : "AI Partner")
-                    .font(.system(size: 13))
+            withAnimation(.easeInOut(duration: 0.2)) {
+                practicePartner = partner
             }
-            .foregroundStyle(isSelected ? Color.white : HomeColor.text)
-            .padding(14)
+        } label: {
+            VStack(alignment: .leading, spacing: 12) {
+
+                // Icon and selected indicator
+                HStack {
+                    Image(systemName: icon)
+                        .font(.system(size: 23, weight: .semibold))
+                        .foregroundStyle(isSelected ? .white : accentColor)
+                        .frame(width: 48, height: 48)
+                        .background(
+                            isSelected
+                                ? Color.white.opacity(0.2)
+                                : accentColor.opacity(0.12),
+                            in: RoundedRectangle(cornerRadius: 14)
+                        )
+
+                    Spacer()
+
+                    if isSelected {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 21))
+                            .foregroundStyle(.white)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(title)
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(isSelected ? .white : HomeColor.text)
+
+                    Text(description)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(
+                            isSelected
+                                ? Color.white.opacity(0.9)
+                                : HomeColor.text.opacity(0.65)
+                        )
+                        .fixedSize(horizontal: false, vertical: true)
+                        .multilineTextAlignment(.leading)
+                }
+
+                Spacer(minLength: 0)
+            }
+            .padding(15)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: 92)
+            .frame(height: 175)
             .background(
-                RoundedRectangle(cornerRadius: 14)
-                    .fill(isSelected ? HomeColor.olive : Color.white)
+                RoundedRectangle(cornerRadius: 18)
+                    .fill(isSelected ? accentColor : Color.white)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 14)
-                    .stroke(isSelected ? HomeColor.olive : HomeColor.lavender, lineWidth: 1)
+                RoundedRectangle(cornerRadius: 18)
+                    .stroke(
+                        isSelected ? accentColor : HomeColor.lavender.opacity(0.7),
+                        lineWidth: isSelected ? 2 : 1
+                    )
             )
-            .contentShape(RoundedRectangle(cornerRadius: 14))
+            .shadow(
+                color: isSelected ? accentColor.opacity(0.15) : .clear,
+                radius: 8,
+                y: 4
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 18))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
+
+
 
     private func fieldLabel(_ text: String, isPlaceholder: Bool) -> some View {
         HStack(spacing: 8) {
@@ -197,7 +331,7 @@ struct PairingSetupView: View {
                 .font(.system(size: 14))
                 .foregroundStyle(isPlaceholder ? HomeColor.inactive : HomeColor.text)
                 .multilineTextAlignment(.leading)
-            Spacer(minLength: 8)
+//            Spacer(minLength: 8)
             Image(systemName: "chevron.down")
                 .font(.caption.bold())
                 .foregroundStyle(HomeColor.text)
