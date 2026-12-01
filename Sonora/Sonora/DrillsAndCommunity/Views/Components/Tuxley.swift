@@ -13,6 +13,8 @@ enum TuxleyMood: String {
     case happy = "TuxleyHappy"         // did well
     case thinking = "TuxleyThinking"   // did okay
     case sad = "TuxleySad"             // did poorly (no art yet, shows thinking)
+    case mic = "TuxleyMike"
+    
 
     /// Mood for a 0-100 score
     init(score: Int) {
