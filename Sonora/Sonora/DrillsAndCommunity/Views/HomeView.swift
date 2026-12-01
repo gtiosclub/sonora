@@ -105,6 +105,9 @@ struct HomeView: View {
                 pill("⚡ \(viewModel.completedSessionCount) sessions", HomeColor.lavender)
             }
         }
+        // Lets the glass pills' soft shadow spill past the row instead of
+        // being cut into a box.
+        .scrollClipDisabled()
     }
 
     private func pill(_ text: String, _ color: Color) -> some View {
@@ -113,7 +116,7 @@ struct HomeView: View {
             .foregroundStyle(HomeColor.text)
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
-            .background(color, in: Capsule())
+            .glassEffect(.regular.tint(color), in: .capsule)
     }
 
     // MARK: Banner
@@ -137,7 +140,7 @@ struct HomeView: View {
             }
             .padding(20)
             .frame(maxWidth: .infinity)
-            .background(HomeColor.lavender, in: RoundedRectangle(cornerRadius: 22))
+            .glassCard(cornerRadius: 22, tint: HomeColor.lavender, interactive: true)
             .overlay(alignment: .bottomTrailing) {
                 Image(systemName: "arrow.right")
                     .font(.subheadline.bold())
@@ -184,8 +187,7 @@ struct HomeView: View {
         }
         .foregroundStyle(tint)
         .frame(maxWidth: .infinity, minHeight: 120)
-        .background(fill, in: RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(HomeColor.border))
+        .glassCard(cornerRadius: 18, tint: fill, interactive: true)
     }
 
     // MARK: Progress
@@ -246,8 +248,7 @@ private extension View {
     func homeCard() -> some View {
         padding(16)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(.white, in: RoundedRectangle(cornerRadius: 18))
-            .overlay(RoundedRectangle(cornerRadius: 18).stroke(HomeColor.border))
+            .glassCard(cornerRadius: 18)
     }
 }
 

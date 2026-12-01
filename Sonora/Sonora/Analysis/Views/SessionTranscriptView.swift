@@ -198,11 +198,7 @@ struct SessionTranscriptView: View {
                         }
                         .padding(8)
                     }
-                    .background(FeedbackColor.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .stroke(FeedbackColor.cardBorder, lineWidth: 1)
-                    )
+                    .glassCard(cornerRadius: 18)
                     .onAppear { scroll(proxy, to: highlightedSegmentID, animated: false) }
                     .onChange(of: highlightedSegmentID) { _, id in scroll(proxy, to: id, animated: true) }
                 }
@@ -317,11 +313,7 @@ struct SessionTranscriptView: View {
                 }
                 .padding(8)
             }
-            .background(FeedbackColor.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .stroke(FeedbackColor.cardBorder, lineWidth: 1)
-            )
+            .glassCard(cornerRadius: 18)
             .onAppear { if let i = selectedFindingIndex { proxy.scrollTo(i, anchor: .center) } }
             .onChange(of: selectedFindingIndex) { _, i in
                 guard let i else { return }
@@ -429,11 +421,7 @@ struct SessionTranscriptView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(FeedbackColor.apricotFill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(FeedbackColor.orange, lineWidth: 1)
-        )
+        .glassCard(cornerRadius: 18, tint: FeedbackColor.apricotFill)
     }
 
     private var encouragementText: String {

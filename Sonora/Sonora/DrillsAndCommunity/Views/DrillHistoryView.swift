@@ -57,8 +57,7 @@ struct DrillHistoryView: View {
                             .buttonStyle(.plain)
                         }
                     }
-                    .background(.white, in: RoundedRectangle(cornerRadius: 16))
-                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(HomeColor.border.opacity(0.7)))
+                    .glassCard(cornerRadius: 16)
                 }
             }
             .padding(.horizontal, 20)
