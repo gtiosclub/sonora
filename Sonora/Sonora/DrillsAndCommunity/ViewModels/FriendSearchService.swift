@@ -12,14 +12,16 @@ enum FriendSearchService {
         Firestore.firestore().collection("Users")
     }
 
-    // Search Users by username
+    // Search Users by username prefix, ignoring case (matches the lowercase search key
+    // that AuthManager/UserService keep on every user doc).
     static func searchByUsername(_ query: String, excluding currentUserId: String? = nil) async throws -> [User] {
-        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        var query = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if query.hasPrefix("@") { query.removeFirst() }
         guard !query.isEmpty else { return [] }
 
         let snapshot = try await users
-            .whereField("username", isGreaterThanOrEqualTo: query)
-            .whereField("username", isLessThan: query + "\u{f8ff}")
+            .whereField("usernameLowercase", isGreaterThanOrEqualTo: query)
+            .whereField("usernameLowercase", isLessThan: query + "\u{f8ff}")
             .limit(to: 20)
             .getDocuments()
         return decodeUsers(snapshot, excluding: currentUserId)
@@ -30,6 +32,12 @@ enum FriendSearchService {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return [] }
 
+        let byKey = try await users
+            .whereField("emailLowercase", isEqualTo: query.lowercased())
+            .getDocuments()
+        if !byKey.documents.isEmpty { return decodeUsers(byKey, excluding: currentUserId) }
+
+        // Older accounts without the search key yet
         let candidates = Array(Set([query, query.lowercased()]))
         let snapshot = try await users
             .whereField("email", in: candidates)

@@ -31,6 +31,9 @@ struct HomeView: View {
     @State private var hasAppeared = false
     /// Pushes the recent session's analysis feedback.
     @State private var showRecentAnalysis = false
+    @State private var profilePhoto: UIImage?
+    /// Opens the Profile tab (set by MainTabView). Tapped from the avatar in the header.
+    var onOpenProfile: () -> Void = {}
 
     var body: some View {
         ScrollView {
@@ -58,7 +61,10 @@ struct HomeView: View {
         .background(HomeColor.background)
         .toolbar(.hidden, for: .navigationBar)
         .task(id: auth.userID) {
-            if let userId = auth.userID { await viewModel.load(userId: userId) }
+            if let userId = auth.userID {
+                profilePhoto = ProfilePhotoStore.load(for: userId)
+                await viewModel.load(userId: userId)
+            }
         }
         .onAppear {
             // Refresh when coming back to Home (the `.task` only re-runs when userID changes),
@@ -92,11 +98,26 @@ struct HomeView: View {
                     .foregroundStyle(HomeColor.purple)
             }
             Spacer()
-            Text(name.prefix(1).uppercased())
-                .font(.headline)
-                .foregroundStyle(HomeColor.olive)
+            Button(action: onOpenProfile) {
+                Group {
+                    if let profilePhoto {
+                        Image(uiImage: profilePhoto)
+                            .resizable()
+                            .scaledToFill()
+                    } else {
+                        Text(name.prefix(1).uppercased())
+                            .font(.headline)
+                            .foregroundStyle(HomeColor.olive)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(Color(hex: 0xE9F0DF))
+                    }
+                }
                 .frame(width: 46, height: 46)
-                .background(Color(hex: 0xE9F0DF), in: Circle())
+                .clipShape(Circle())
+                .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Your profile")
         }
     }
 
@@ -112,7 +133,7 @@ struct HomeView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 pill("🔥 \(auth.currentUser?.streak ?? 0) day streak", HomeColor.yellow)
-                pill("⚡ \(viewModel.progress?.completedSessions ?? 0) sessions", HomeColor.lavender)
+                pill("⚡ \(viewModel.completedSessionCount ?? viewModel.progress?.completedSessions ?? 0) sessions", HomeColor.lavender)
             }
         }
     }

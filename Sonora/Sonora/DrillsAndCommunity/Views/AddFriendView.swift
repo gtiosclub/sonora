@@ -108,7 +108,7 @@ struct AddFriendView: View {
             Spacer()
 
             if viewModel.requestSent {
-                Label("Sent", systemImage: "checkmark")
+                Label(viewModel.becameFriends ? "Friends" : "Sent", systemImage: "checkmark")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(ProfilePalette.calmGreen)
             } else {

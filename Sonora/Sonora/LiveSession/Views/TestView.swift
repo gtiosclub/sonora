@@ -238,6 +238,7 @@ struct TestView: View {
                 sessionId: target.sessionId,
                 raterId: auth.currentUser?.id ?? "",
                 opponentName: "your opponent",
+                mode: .interview,   // the test session above is an interview
                 onFinish: {
                     feedbackTarget = nil
                     output = "Feedback flow finished"
