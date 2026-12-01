@@ -30,6 +30,7 @@ extension FriendshipService: FriendshipServicing {
         // Best-effort: security rules may not let you read other people's friendships.
         let friendCount = try? await acceptedFriendshipCount(for: userId)
         // Their sessions may not be readable; fall back to the stored total.
+        let speakingSeconds = (try? await SpeakingTimeService.totalSeconds(userId: userId))
             ?? Double(profile.totalSpeakingSeconds)
 
         return ProfileDisplayData(
