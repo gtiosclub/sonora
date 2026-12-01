@@ -36,7 +36,9 @@ struct SessionReviewView: View {
             feedback: model.feedback ?? .loading(speechType: speechType),
             transcript: model.transcript,
             report: model.report,
-            videoURL: videoURL
+            videoURL: videoURL,
+            sessionID: sessionID,
+            userID: userID
         )
         .task {
             model.start(videoURL: videoURL, savedTranscript: savedTranscript,

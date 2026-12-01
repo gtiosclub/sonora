@@ -52,7 +52,7 @@ struct LiveSessionAnalysisView: View {
                 statusView(title: "Analysis unavailable", subtitle: message, showsProgress: false)
             case .debateReady(let report, let urls):
                 DebateReviewView(report: report, currentUserID: userID,
-                                 videoURLs: urls, onFinish: onFinish)
+                                 videoURLs: urls, sessionID: session.id, onFinish: onFinish)
             case .ready(let url):
                 SessionReviewView(
                     videoURL: url,
