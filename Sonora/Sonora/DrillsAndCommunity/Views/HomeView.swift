@@ -29,8 +29,9 @@ struct HomeView: View {
     /// Skips the first `onAppear` (the `.task` already loads then); reloads on later
     /// reappears, e.g. returning from a just-finished session.
     @State private var hasAppeared = false
-    /// Pushes the recent session's analysis feedback.
-    @State private var showRecentAnalysis = false
+    /// Pushes the tapped recent session's analysis feedback.
+    @State private var selectedSession: Session? = nil
+    @State private var showAllSessions = false
     @State private var profilePhoto: UIImage?
     /// Opens the Profile tab (set by MainTabView). Tapped from the avatar in the header.
     var onOpenProfile: () -> Void = {}
@@ -42,7 +43,7 @@ struct HomeView: View {
                 statPills
                 practiceBanner
                 section("Quick start") { quickStart }
-                section("Recent session") { recentSession }
+                section("Recent sessions") { recentSessions }
                 section("Your progress") { progressCards }
 
                 // ContentView: test screens and Sign out.
@@ -74,11 +75,17 @@ struct HomeView: View {
             }
             hasAppeared = true
         }
-        .navigationDestination(isPresented: $showRecentAnalysis) {
-            if let session = viewModel.recentSession, let userID = auth.userID {
+        .navigationDestination(isPresented: Binding(
+            get: { selectedSession != nil },
+            set: { if !$0 { selectedSession = nil } }
+        )) {
+            if let session = selectedSession, let userID = auth.userID {
                 LiveSessionAnalysisView(session: session, userID: userID,
-                                        onFinish: { showRecentAnalysis = false })
+                                        onFinish: { selectedSession = nil })
             }
+        }
+        .navigationDestination(isPresented: $showAllSessions) {
+            RecentSessionsView(userID: auth.userID ?? "")
         }
         .fullScreenCover(isPresented: $showPairing) { PairingSetupView() }
         .sheet(isPresented: $showDeveloperTools) { ContentView() }
@@ -133,7 +140,7 @@ struct HomeView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 pill("🔥 \(auth.currentUser?.streak ?? 0) day streak", HomeColor.yellow)
-                pill("⚡ \(viewModel.completedSessionCount ?? viewModel.progress?.completedSessions ?? 0) sessions", HomeColor.lavender)
+                pill("⚡ \(viewModel.completedSessionCount) sessions", HomeColor.lavender)
             }
         }
     }
@@ -224,38 +231,60 @@ struct HomeView: View {
     }
 
     @ViewBuilder
-    private var recentSession: some View {
-        if let session = viewModel.recentSession {
-            Button {
-                showRecentAnalysis = true
-            } label: {
-                HStack(spacing: 14) {
-                    Tuxley(mood: TuxleyMood(score: session.averageScore(for: auth.userID) ?? 70))
-                        .padding(6)
-                        .frame(width: 44, height: 44)
-                        .background(HomeColor.background, in: Circle())
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("\(session.mode.homeTitle) · \(session.dayText)")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(HomeColor.purple)
-                        Text(session.detailText(for: auth.userID))
-                            .font(.caption)
-                            .foregroundStyle(HomeColor.inactive)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.caption.bold())
-                        .foregroundStyle(HomeColor.text)
-                }
-                .homeCard()
-            }
-            .buttonStyle(.plain)
-        } else {
+    private var recentSessions: some View {
+        if viewModel.recentSessions.isEmpty {
             Text("No sessions yet — start one above!")
                 .font(.subheadline)
                 .foregroundStyle(HomeColor.inactive)
                 .homeCard()
+        } else {
+            VStack(spacing: 10) {
+                ForEach(viewModel.recentSessions) { session in
+                    Button {
+                        selectedSession = session
+                    } label: {
+                        recentSessionRow(session)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Button {
+                    showAllSessions = true
+                } label: {
+                    Text("See more")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(HomeColor.purple)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(HomeColor.lavender.opacity(0.35), in: RoundedRectangle(cornerRadius: 14))
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(HomeColor.border.opacity(0.6)))
+                }
+                .buttonStyle(.plain)
+            }
         }
+    }
+
+    private func recentSessionRow(_ session: Session) -> some View {
+        HStack(spacing: 14) {
+            // Per-user score (from main) so a debate shows the viewer's own scores.
+            Tuxley(mood: TuxleyMood(score: session.averageScore(for: auth.userID) ?? 70))
+                .padding(6)
+                .frame(width: 44, height: 44)
+                .background(HomeColor.background, in: Circle())
+            VStack(alignment: .leading, spacing: 4) {
+                Text("\(session.mode.homeTitle) · \(session.dayText)")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(HomeColor.purple)
+                Text(session.detailText(for: auth.userID))
+                    .font(.caption)
+                    .foregroundStyle(HomeColor.inactive)
+            }
+            Spacer()
+            Image(systemName: "chevron.right")
+                .font(.caption.bold())
+                .foregroundStyle(HomeColor.text)
+        }
+        .homeCard()
     }
 
     // MARK: Progress
@@ -309,30 +338,12 @@ private extension View {
     }
 }
 
-private extension Session.Mode {
-    var homeTitle: String {
-        switch self {
-        case .interview: return "Mock Interview"
-        case .debate: return "Debate"
-        case .speech: return "Speech"
-        }
-    }
-}
-
 private extension Session {
     /// Average of the 4 skill scores (0-100) for a participant. Resolves per user so a
     /// debate shows the viewer's own scores; nil when the session isn't scored for them.
     func averageScore(for userID: String?) -> Int? {
         guard let s = skillScore(for: userID) else { return nil }
         return (s.content.score + s.engagement.score + s.clarity.score + s.confidence.score) / 4
-    }
-
-    /// "Today", "Yesterday", or a short date
-    var dayText: String {
-        let date = startTime ?? createdAt
-        if Calendar.current.isDateInToday(date) { return "Today" }
-        if Calendar.current.isDateInYesterday(date) { return "Yesterday" }
-        return date.formatted(.dateTime.month(.abbreviated).day())
     }
 
     /// "Tech · 12 min · 3/5"
@@ -353,4 +364,3 @@ private extension Session {
     }
     .environment(AuthManager())
 }
-
