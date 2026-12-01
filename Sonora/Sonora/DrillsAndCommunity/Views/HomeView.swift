@@ -63,6 +63,7 @@ struct HomeView: View {
         .task(id: auth.userID) {
             if let userId = auth.userID {
                 profilePhoto = ProfilePhotoStore.load(for: userId)
+                    ?? await ProfilePhotoStore.fetchAndCache(for: userId)
                 await viewModel.load(userId: userId)
             }
         }

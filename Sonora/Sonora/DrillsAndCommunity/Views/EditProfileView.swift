@@ -100,7 +100,10 @@ struct EditProfileView: View {
             .accessibilityLabel("Change photo")
             .offset(x: -6, y: -6)
         }
-        .onAppear { profilePhoto = ProfilePhotoStore.load(for: viewModel.userId) }
+        .task {
+            profilePhoto = ProfilePhotoStore.load(for: viewModel.userId)
+                ?? await ProfilePhotoStore.fetchAndCache(for: viewModel.userId)
+        }
         .onChange(of: selectedItem) { _, item in
             Task {
                 guard let item,
@@ -108,6 +111,7 @@ struct EditProfileView: View {
                       let image = UIImage(data: data) else { return }
                 profilePhoto = image
                 ProfilePhotoStore.save(image, for: viewModel.userId)
+                await ProfilePhotoStore.upload(image, for: viewModel.userId)
             }
         }
     }

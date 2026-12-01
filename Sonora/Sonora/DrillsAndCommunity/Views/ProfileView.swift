@@ -226,6 +226,7 @@ struct ProfileView: View {
             await viewModel.loadFriendCount()
             await loadPending()
             profilePhoto = ProfilePhotoStore.load(for: viewModel.profile.id)
+                ?? await ProfilePhotoStore.fetchAndCache(for: viewModel.profile.id)
         }
         .refreshable {
             await viewModel.load()
@@ -233,7 +234,9 @@ struct ProfileView: View {
             await loadPending()
         }
         .onChange(of: viewModel.showEditProfile) { _, showing in
-            if !showing { profilePhoto = ProfilePhotoStore.load(for: viewModel.profile.id) }
+            if !showing {
+                profilePhoto = ProfilePhotoStore.load(for: viewModel.profile.id)
+            }
         }
     }
 
