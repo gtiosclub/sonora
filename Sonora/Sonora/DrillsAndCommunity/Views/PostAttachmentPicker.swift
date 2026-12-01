@@ -80,7 +80,7 @@ struct PostAttachmentPicker: View {
                 pickRow(icon: "mic.fill",
                         title: session.displayPrompt,
                         subtitle: "\(session.mode.title) · \(session.detailLine)") {
-                    let score = session.averageScore(for: auth.userID)
+                    let score = session.overallScore(for: auth.userID)
                     onPick(NewPost(content: "", kind: .sessionCompleted,
                                    snapshot: score.map { "\(session.mode.title) · \($0)/100" } ?? session.mode.title,
                                    sessionId: session.id))

@@ -91,7 +91,7 @@ struct SessionHistoryView: View {
     private func sessionRow(_ session: Session) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                Tuxley(mood: TuxleyMood(score: session.averageScore(for: auth.userID) ?? 70))
+                Tuxley(mood: TuxleyMood(score: session.overallScore(for: auth.userID) ?? 70))
                     .padding(5)
                     .frame(width: 44, height: 44)
                     .background(HomeColor.background, in: Circle())

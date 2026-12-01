@@ -48,6 +48,10 @@ struct Drill: Identifiable, Equatable, Codable {
     var recordingPath: String? = nil
     /// true = video (.mov), false = audio only (.m4a).
     var recordingIsVideo: Bool? = nil
+
+    /// All four skill scores of the recorded response. nil for drills saved before
+    /// this was kept (their scores are only in `results`) and for unrecorded drills.
+    var scores: SessionScores? = nil
     
 
 }

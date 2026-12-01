@@ -202,6 +202,8 @@ struct SessionScorer {
     /// Recomputes the overall from an assembled `SessionScores`, folding in `content`
     /// when it's present and renormalizing over whichever categories have a score.
     /// Used by `SessionAnalyzer` once the async Content score (LLM) arrives.
+    /// The one overall-score formula. Every overall in the app (a session, a drill,
+    /// trends, and through them the Profile's overall) comes from here.
     static func overall(for scores: SessionScores, speechType: SpeechType) -> Int {
         let w = speechType.weights
         var weighted = Double(scores.clarity) * w.clarity
@@ -355,5 +357,22 @@ struct SessionScorer {
 
     private static func toInt(_ value: Double) -> Int {
         min(max(Int(value.rounded()), 0), 100)
+    }
+}
+
+extension SessionScorer {
+    /// A saved session's (or drill's) overall, from its stored skill scores.
+    static func overall(for score: SessionSkillScore, speechType: SpeechType) -> Int {
+        overall(for: score.sessionScores, speechType: speechType)
+    }
+}
+
+extension SessionSkillScore {
+    /// Back to the analyzer's scores. Content saved as 0 means it wasn't scored
+    /// (see `SessionScoreMapper`), so it becomes nil.
+    var sessionScores: SessionScores {
+        SessionScores(engagement: engagement.score, confidence: confidence.score,
+                      clarity: clarity.score,
+                      content: content.score > 0 ? content.score : nil)
     }
 }

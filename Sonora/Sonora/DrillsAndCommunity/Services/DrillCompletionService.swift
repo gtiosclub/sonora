@@ -20,6 +20,7 @@ enum DrillCompletionService {
     ///   - transcript: what the user said in their recorded response.
     ///   - results: a short summary of how the response scored.
     ///   - skillScore: the drilled skill's score on the response (0...100).
+    ///   - scores: all four skill scores of the response, for the user's SkillProfile.
     ///   - improvement: how much the drilled skill improved vs the source session.
     ///   - recordingPath: where the recorded response was uploaded, if it was.
     static func complete(
@@ -33,6 +34,7 @@ enum DrillCompletionService {
         transcript: String = "",
         results: String = "",
         skillScore: Int? = nil,
+        scores: SessionScores? = nil,
         improvement: Int = 0,
         recordingPath: String? = nil,
         recordingIsVideo: Bool? = nil,
@@ -61,7 +63,8 @@ enum DrillCompletionService {
             taskType: kind as? DrillTaskType,
             drillKind: kind.rawValue,
             recordingPath: recordingPath,
-            recordingIsVideo: recordingPath == nil ? nil : recordingIsVideo
+            recordingIsVideo: recordingPath == nil ? nil : recordingIsVideo,
+            scores: scores
         )
 
         let previousBadgeIDs = Set(
@@ -77,6 +80,13 @@ enum DrillCompletionService {
         // +1 completedDrills, XP, weekly XP, badges (safe to call twice for one drill).
         try await UserProgressService.recordDrillCompletion(drill)
         let streak = try await StreakService.recordDrill(userId: userId, at: date)
+
+        // Drills count toward the skill averages too (1/5 of a session).
+        do {
+            try await SkillProfileService.refresh(for: userId, includingDrill: drill)
+        } catch {
+            print("SkillProfile refresh after drill failed: \(error.localizedDescription)")
+        }
 
         let currentBadgeIDs = Set(
             ((try? await AchievementService.fetchEarned(userId: userId)) ?? []).map(\.achievementId)
