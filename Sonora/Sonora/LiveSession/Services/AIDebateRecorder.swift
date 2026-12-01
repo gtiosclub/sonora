@@ -27,6 +27,7 @@ nonisolated final class AIDebateRecorder: NSObject, AVCaptureVideoDataOutputSamp
 
     private let lock = NSLock()
     private var _silenced = false
+    private var _cameraOff = false
     private var _hasCamera = false
 
     /// True while the AI is speaking: audio is written as silence.
@@ -36,6 +37,12 @@ nonisolated final class AIDebateRecorder: NSObject, AVCaptureVideoDataOutputSamp
     }
 
     var hasCamera: Bool { lock.withLock { _hasCamera } }
+
+    /// True while the user has turned their camera off: video frames are skipped.
+    var cameraOff: Bool {
+        get { lock.withLock { _cameraOff } }
+        set { lock.withLock { _cameraOff = newValue } }
+    }
 
     /// Asks for access, sets up the camera (if any) and microphone, and starts the preview.
     func prepare() async throws {
@@ -166,7 +173,7 @@ nonisolated final class AIDebateRecorder: NSObject, AVCaptureVideoDataOutputSamp
             if silenced { Self.zeroAudio(in: sampleBuffer) }
             audioInput.append(sampleBuffer)
         } else {
-            guard let videoInput, videoInput.isReadyForMoreMediaData else { return }
+            guard !cameraOff, let videoInput, videoInput.isReadyForMoreMediaData else { return }
             videoInput.append(sampleBuffer)
         }
     }

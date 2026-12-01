@@ -5,11 +5,24 @@
 
 //  A debate against an AI persona. Pick an opponent, then debate it by voice
 //  through the same rounds as a live debate. Your side is recorded and analyzed
-//  like any other session when it ends.
+//  like any other session when it ends. Layout follows the "AI Live Session"
+//  Figma frames.
 //
 
 import SwiftUI
 import FirebaseFirestore
+
+private enum AIDebateColor {
+    static let background = Color(hex: 0xF2F1EC)
+    static let stage = Color(hex: 0xF5F6F5)
+    static let timer = Color(hex: 0x8A9A4B)
+    static let mic = Color(hex: 0x8A9A4B)
+    static let camera = Color(hex: 0xD9D9D9)
+    static let endCall = Color(hex: 0xE8622F)
+    static let prompt = Color(hex: 0xBEBBDB)
+    static let border = Color(hex: 0xBDB9E0)
+    static let soundWave = Color(hex: 0xF2C46B)
+}
 
 struct AIDebateSessionView: View {
     let session: Session
@@ -24,6 +37,7 @@ struct AIDebateSessionView: View {
     @State private var isEnding = false
     @State private var showAnalysis = false
     @State private var startedAt: Date?
+    @State private var cameraOff = false
     @State private var confirmLeave = false
     @State private var notice: String?
 
@@ -37,7 +51,7 @@ struct AIDebateSessionView: View {
     }
 
     var body: some View {
-        AppLayout {
+        AppLayout(backgroundColor: AIDebateColor.background) {
             if isEnding {
                 VStack {
                     Spacer()
@@ -51,15 +65,13 @@ struct AIDebateSessionView: View {
                 lobby
             }
         }
-        .navigationTitle(hasStarted ? "Debate vs \(persona.name)" : "AI Debate")
+        .navigationTitle(hasStarted ? "" : "AI Debate")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                if !isEnding {
-                    Button(hasStarted ? "Leave" : "Close") {
-                        if hasStarted { confirmLeave = true } else { Task { await leave() } }
-                    }
+            if !hasStarted && !isEnding {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Close") { Task { await leave() } }
                 }
             }
         }
@@ -92,16 +104,29 @@ struct AIDebateSessionView: View {
                 notice = "Couldn't connect to the AI opponent. \(message)"
             }
         }
-        // Silence the recording while the AI talks, with a short tail for the speaker's echo.
+        // Silence the recording while the AI talks (with a short tail for the
+        // speaker's echo) and while you're muted.
         .onChange(of: model.isAISpeaking) { _, speaking in
             if speaking {
                 recorder.silenced = true
             } else {
                 Task {
                     try? await Task.sleep(for: .milliseconds(400))
-                    if !model.isAISpeaking { recorder.silenced = false }
+                    if !model.isAISpeaking { recorder.silenced = model.isMuted }
                 }
             }
+        }
+        .onChange(of: model.isMuted) { _, muted in
+            recorder.silenced = muted || model.isAISpeaking
+        }
+        // Turn timer: when it runs out, move on.
+        .task(id: "\(model.turnIndex)-\(model.turnStartedAt.timeIntervalSince1970)") {
+            guard model.status == .live else { return }
+            let index = model.turnIndex
+            let remaining = model.turn.duration - Date().timeIntervalSince(model.turnStartedAt)
+            try? await Task.sleep(for: .seconds(max(0, remaining)))
+            guard !Task.isCancelled else { return }
+            model.advance(from: index)
         }
         .onDisappear {
             model.stop()
@@ -128,8 +153,8 @@ struct AIDebateSessionView: View {
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(HomeColor.lavender.opacity(0.35))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .background(AIDebateColor.prompt.opacity(0.45))
+                .clipShape(RoundedRectangle(cornerRadius: 16))
 
                 Text("Choose your opponent")
                     .font(.headline)
@@ -156,7 +181,7 @@ struct AIDebateSessionView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
                         .background(HomeColor.purple)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
                 .buttonStyle(.plain)
             }
@@ -176,7 +201,11 @@ struct AIDebateSessionView: View {
         let selected = option.id == persona.id
         return Button { persona = option } label: {
             HStack(spacing: 12) {
-                PersonaAvatar(persona: option, size: 44, speaking: false)
+                Text(option.name.replacingOccurrences(of: "The ", with: "").prefix(1))
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .background(HomeColor.purple, in: Circle())
                 VStack(alignment: .leading, spacing: 3) {
                     Text(option.name)
                         .font(.subheadline.weight(.semibold))
@@ -192,12 +221,12 @@ struct AIDebateSessionView: View {
                     .foregroundStyle(selected ? HomeColor.purple : HomeColor.border)
             }
             .padding(12)
-            .background(selected ? HomeColor.lavender.opacity(0.3) : Color.white)
+            .background(selected ? AIDebateColor.prompt.opacity(0.35) : Color.white)
             .overlay {
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(selected ? HomeColor.purple : HomeColor.border, lineWidth: selected ? 1.5 : 1)
+                RoundedRectangle(cornerRadius: 16)
+                    .stroke(selected ? HomeColor.purple : AIDebateColor.border, lineWidth: selected ? 1.5 : 1)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .clipShape(RoundedRectangle(cornerRadius: 16))
         }
         .buttonStyle(.plain)
     }
@@ -205,123 +234,169 @@ struct AIDebateSessionView: View {
     // MARK: - Live
 
     private var liveView: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                if model.status == .connecting {
-                    HStack(spacing: 10) {
-                        ProgressView()
-                        Text("Connecting to \(persona.name)...")
-                            .font(.subheadline)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 40)
-                } else {
-                    SessionGuidancePanel(
-                        mode: .debate,
-                        prompt: topic.question,
-                        turns: model.turns,
-                        turnIndex: model.turnIndex,
-                        turnStartedAt: model.turnStartedAt,
-                        mySide: model.userSide,
-                        opponentName: persona.name,
-                        onTimeUp: { model.advance(from: model.turnIndex) },
-                        onSwitch: { model.advance(from: model.turnIndex) }
-                    )
-
-                    stage
-
-                    if model.isAITurn {
-                        Button {
-                            model.advance(from: model.turnIndex)
-                        } label: {
-                            Label("Skip to next round", systemImage: "forward.fill")
-                                .font(.subheadline.weight(.medium))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 12)
-                        }
-                        .tint(HomeColor.purple)
-                        .buttonStyle(.bordered)
-                    }
-
-                    transcriptCard
-                }
-
-                Button(role: .destructive) {
-                    confirmLeave = true
-                } label: {
-                    Label("End session", systemImage: "phone.down.fill")
-                        .frame(maxWidth: .infinity)
-                        .padding()
-                        .background(Color.red)
-                        .foregroundStyle(.white)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                }
+        VStack(spacing: 16) {
+            if model.status == .connecting {
+                Spacer()
+                ProgressView("Connecting to \(persona.name)...")
+                Spacer()
+            } else {
+                timerPill
+                roundCaption
+                stage
+                promptCard
+                Spacer(minLength: 0)
+                controls
+                turnButton
             }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var timerPill: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let remaining = max(0, model.turn.duration - context.date.timeIntervalSince(model.turnStartedAt))
+            Label(format(remaining), systemImage: "clock")
+                .font(.system(size: 17, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(.white)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(remaining <= 30 ? AIDebateColor.endCall : AIDebateColor.timer, in: Capsule())
         }
     }
 
-    /// The AI persona large, your own camera as a small overlay (same layout as a live call).
+    private var roundCaption: some View {
+        Text("Round \(model.turnIndex + 1) of \(model.turns.count) · \(model.turn.title)")
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+    }
+
+    /// Tuxley large, your own camera as a small overlay.
     private var stage: some View {
         ZStack(alignment: .bottomTrailing) {
-            VStack(spacing: 10) {
-                PersonaAvatar(persona: persona, size: 96, speaking: model.isAISpeaking)
-                Text(model.isAISpeaking ? "\(persona.name) is speaking"
-                     : model.isUserSpeaking ? "Listening to you..."
-                     : model.isAITurn ? "\(persona.name) is thinking..." : "\(persona.name) is listening")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(HomeColor.text)
-                    .animation(.default, value: model.isAISpeaking)
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: 240)
-            .background(HomeColor.lavender.opacity(0.25))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-
-            Group {
-                if recorder.hasCamera {
-                    CameraPreview(session: recorder.session)
-                } else {
-                    Image(systemName: "mic.fill")
-                        .font(.title2)
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(HomeColor.inactive)
+            ZStack(alignment: .topTrailing) {
+                tuxley
+                    .resizable()
+                    .scaledToFit()
+                    .frame(height: 170)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if model.isAISpeaking {
+                    Image(systemName: "wave.3.right")
+                        .font(.system(size: 30, weight: .medium))
+                        .foregroundStyle(AIDebateColor.soundWave)
+                        .symbolEffect(.variableColor.iterative)
+                        .padding(.top, 70)
+                        .padding(.trailing, 70)
                 }
             }
-            .frame(width: 90, height: 120)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white, lineWidth: 2))
-            .padding(8)
+            .frame(maxWidth: .infinity)
+            .frame(height: 290)
+            .background(AIDebateColor.stage)
+            .overlay(RoundedRectangle(cornerRadius: 24).stroke(AIDebateColor.border, lineWidth: 1.5))
+            .clipShape(RoundedRectangle(cornerRadius: 24))
+
+            selfView
+                .frame(width: 110, height: 90)
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+                .overlay(RoundedRectangle(cornerRadius: 16).stroke(AIDebateColor.border, lineWidth: 1.5))
+                .padding(12)
         }
     }
 
-    private var transcriptCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("TRANSCRIPT")
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.secondary)
-            let lines = model.transcript
-            if lines.isEmpty {
-                Text("What you and \(persona.name) say will show up here.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            } else {
-                ForEach(lines.suffix(8)) { line in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(line.isAI ? persona.name : "You")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(line.isAI ? HomeColor.purple : HomeColor.olive)
-                        Text(line.text)
-                            .font(.subheadline)
-                            .foregroundStyle(HomeColor.text)
-                    }
-                }
+    @ViewBuilder
+    private var selfView: some View {
+        if recorder.hasCamera && !cameraOff {
+            CameraPreview(session: recorder.session)
+        } else {
+            Image(systemName: cameraOff ? "video.slash" : "photo")
+                .font(.title2)
+                .foregroundStyle(HomeColor.text)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(AIDebateColor.stage)
+        }
+    }
+
+    /// Mouth open while talking, closed otherwise. Uses the Figma mic poses once they're
+    /// in the asset catalog (TuxleyMicOpen / TuxleyMicClosed); until then, the closest
+    /// existing Tuxley art.
+    private var tuxley: Image {
+        let name: String
+        if model.isAISpeaking {
+            name = UIImage(named: "TuxleyMicOpen") != nil ? "TuxleyMicOpen" : "TuxleyHappy"
+        } else if UIImage(named: "TuxleyMicClosed") != nil {
+            name = "TuxleyMicClosed"
+        } else {
+            name = model.isAITurn ? "TuxleyThinking" : "TuxleyWave"
+        }
+        return Image(name)
+    }
+
+    private var promptCard: some View {
+        let turn = model.turn
+        let mine = !model.isAITurn
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("Prompt")
+                .font(.system(size: 18, weight: .bold))
+            Text(topic.question)
+                .font(.system(size: 16))
+            Divider().overlay(HomeColor.text.opacity(0.2)).padding(.vertical, 2)
+            Text(mine ? "Your turn · \(turn.floorLabel)" : "\(persona.name)'s turn · You: \(turn.otherLabel)")
+                .font(.subheadline.weight(.semibold))
+            Text(mine ? turn.floorTip : turn.otherTip)
+                .font(.subheadline)
+        }
+        .foregroundStyle(HomeColor.text)
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(AIDebateColor.prompt, in: RoundedRectangle(cornerRadius: 20))
+    }
+
+    private var controls: some View {
+        HStack(spacing: 28) {
+            circleButton(model.isMuted ? "mic.slash.fill" : "mic.fill",
+                         fill: model.isMuted ? AIDebateColor.camera : AIDebateColor.mic,
+                         tint: model.isMuted ? HomeColor.text : .white,
+                         label: model.isMuted ? "Unmute" : "Mute") {
+                model.toggleMute()
+            }
+            circleButton(cameraOff ? "video.slash.fill" : "camera.fill",
+                         fill: AIDebateColor.camera,
+                         tint: HomeColor.text,
+                         label: cameraOff ? "Turn camera on" : "Turn camera off") {
+                cameraOff.toggle()
+                recorder.cameraOff = cameraOff
+            }
+            circleButton("phone.down.fill", fill: AIDebateColor.endCall, tint: .white, label: "End session") {
+                confirmLeave = true
             }
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.gray.opacity(0.08))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func circleButton(_ symbol: String, fill: Color, tint: Color, label: String,
+                              action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 26, weight: .medium))
+                .foregroundStyle(tint)
+                .frame(width: 78, height: 78)
+                .background(fill, in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    private var turnButton: some View {
+        let last = model.turnIndex == model.turns.count - 1
+        let title = model.isAITurn ? "Skip to next round" : (last ? "Finish debate" : "I'm done · Next round")
+        return Button(title) { model.advance(from: model.turnIndex) }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(HomeColor.purple)
+            .padding(.vertical, 4)
+    }
+
+    private func format(_ seconds: TimeInterval) -> String {
+        let s = Int(seconds.rounded(.up))
+        return String(format: "%d:%02d", s / 60, s % 60)
     }
 
     // MARK: - Flow
@@ -384,43 +459,5 @@ struct AIDebateSessionView: View {
         try? await Firestore.firestore().collection("Sessions").document(session.id)
             .updateData(["status": Session.Status.deleted.rawValue])
         dismiss()
-    }
-}
-
-/// Initials in a circle, with rings that pulse while the AI is talking.
-private struct PersonaAvatar: View {
-    let persona: Persona
-    let size: CGFloat
-    let speaking: Bool
-
-    @State private var pulse = false
-
-    private var initials: String {
-        persona.name.replacingOccurrences(of: "The ", with: "")
-            .split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined()
-    }
-
-    var body: some View {
-        ZStack {
-            if speaking {
-                Circle()
-                    .stroke(HomeColor.purple.opacity(0.35), lineWidth: 3)
-                    .frame(width: size, height: size)
-                    .scaleEffect(pulse ? 1.35 : 1)
-                    .opacity(pulse ? 0 : 1)
-            }
-            Circle()
-                .fill(HomeColor.purple)
-                .frame(width: size, height: size)
-            Text(initials)
-                .font(.system(size: size * 0.36, weight: .bold))
-                .foregroundStyle(.white)
-        }
-        .frame(width: size * 1.4, height: size * 1.4)
-        .onChange(of: speaking, initial: true) { _, isSpeaking in
-            pulse = false
-            guard isSpeaking else { return }
-            withAnimation(.easeOut(duration: 1.1).repeatForever(autoreverses: false)) { pulse = true }
-        }
     }
 }

@@ -1,0 +1,9 @@
+{
+  "name": "sonora-ai-server",
+  "version": "1.0.0",
+  "description": "Mints short-lived OpenAI Realtime keys for Sonora's AI debate opponent",
+  "private": true,
+  "dependencies": {
+    "jose": "^5.9.6"
+  }
+}
