@@ -35,7 +35,11 @@ struct Session: Identifiable, Codable, Equatable {
     /// these as `videos.{uid}`, which Firestore stores as a map, not an array.
     var videos: [String: String]?
     var transcript: String? // transcript of the video
-    
+
+    var roles: [String: String]?
+    var turnIndex: Int?
+    var turnStartedAt: Date?
+
     /// The skill scores for one participant. Debates store a per-user map
     /// (`userScores`); solo sessions use the single `sessionSkillScore`. Falls back to
     /// the single field so existing solo reads keep working unchanged.
