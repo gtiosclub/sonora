@@ -10,8 +10,11 @@
 import SwiftUI
 import AVFoundation
 
-/// What the recording screen needs to know about the drill on screen.
-struct DrillRecordingRequest {
+/// What the recording screen needs to know about the drill on screen. Taken when the
+/// recorder opens, so the drill can't change while the user is answering it.
+struct DrillRecordingRequest: Identifiable {
+    /// New for each opening of the recorder (a retry gets a fresh recorder).
+    let id = UUID()
     let mode: Session.Mode
     let kind: any DrillKind
     let prompt: String
