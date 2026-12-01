@@ -13,10 +13,15 @@ struct QuickStartView: View {
         var id: String { rawValue }
     }
 
-    private static let topics = ["Tech", "Healthcare", "Education", "Finance", "Behavioral", "Other"]
-
+    @Environment(AuthManager.self) private var auth
     @State private var pairingPartner: Partner?
-    @State private var selectedTopic = "Tech"
+    /// The newest completed sessions (from the same history Past sessions shows).
+    /// nil until the first load finishes.
+    @State private var recentSessions: [Session]?
+    /// id of the session whose analysis is pushed.
+    @State private var openedSessionID: String?
+    /// Skips the first `onAppear` (the `.task` already loads then).
+    @State private var hasAppeared = false
 
     var body: some View {
         ScrollView {
@@ -58,16 +63,7 @@ struct QuickStartView: View {
                 }
                 .buttonStyle(.plain)
 
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Popular topics")
-                        .font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(HomeColor.purple)
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
-                        ForEach(Self.topics, id: \.self) { topic in
-                            topicChip(topic)
-                        }
-                    }
-                }
+                recentSessionsSection
 
                 encouragementCard
             }
@@ -78,6 +74,69 @@ struct QuickStartView: View {
         .toolbar(.hidden, for: .navigationBar)
         .fullScreenCover(item: $pairingPartner) { partner in
             PairingSetupView(initialPartner: partner.rawValue)
+        }
+        .navigationDestination(item: $openedSessionID) { id in
+            if let userID = auth.userID, let session = recentSessions?.first(where: { $0.id == id }) {
+                LiveSessionAnalysisView(session: session, userID: userID,
+                                        onFinish: { openedSessionID = nil })
+            }
+        }
+        .task(id: auth.userID) { await loadRecentSessions() }
+        .onAppear {
+            // Coming back from a session: show it without relaunching.
+            if hasAppeared { Task { await loadRecentSessions() } }
+            hasAppeared = true
+        }
+    }
+
+    private func loadRecentSessions() async {
+        guard let userID = auth.userID else { return }
+        if let sessions = try? await SessionHistoryService.fetchCompletedSessions(userID: userID) {
+            recentSessions = Array(sessions.prefix(3))   // newest first
+        } else if recentSessions == nil {
+            recentSessions = []
+        }
+    }
+
+    // MARK: Recent sessions
+
+    private var recentSessionsSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Recent sessions")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(HomeColor.purple)
+                Spacer()
+                if let recentSessions, !recentSessions.isEmpty {
+                    NavigationLink("See all") { SessionHistoryView() }
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(HomeColor.purple)
+                }
+            }
+
+            if let recentSessions {
+                if recentSessions.isEmpty {
+                    Text("No sessions yet — start one above!")
+                        .font(.subheadline)
+                        .foregroundStyle(HomeColor.inactive)
+                        .padding(16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(.white, in: RoundedRectangle(cornerRadius: 18))
+                        .overlay(RoundedRectangle(cornerRadius: 18).stroke(HomeColor.border))
+                } else {
+                    ForEach(recentSessions) { session in
+                        Button { openedSessionID = session.id } label: {
+                            RecentSessionRow(session: session, userID: auth.userID)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            } else {
+                ProgressView()
+                    .tint(HomeColor.purple)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+            }
         }
     }
 
@@ -139,21 +198,6 @@ struct QuickStartView: View {
             .foregroundStyle(.white)
             .frame(width: 36, height: 36)
             .background(color, in: Circle())
-    }
-
-    /// Topics only highlight for now: sessions don't store an interview topic yet.
-    private func topicChip(_ topic: String) -> some View {
-        let isSelected = topic == selectedTopic
-        return Button { selectedTopic = topic } label: {
-            Text(topic)
-                .font(.system(size: 15))
-                .foregroundStyle(isSelected ? .white : HomeColor.purple)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 9)
-                .background(isSelected ? HomeColor.purple : HomeColor.lavender, in: Capsule())
-                .overlay(Capsule().stroke(HomeColor.purple, lineWidth: 1))
-        }
-        .buttonStyle(.plain)
     }
 
     private var encouragementCard: some View {

@@ -91,23 +91,11 @@ struct OtherUserProfileView: View {
                 SonoraTopBar(title: "\(firstName)’s Profile") {
                     BackButton()
                 } trailing: {
-                    HStack(spacing: 8) {
-                        ShareLink(item: "Add \(firstName) on Sonora!") {
-                            Image(systemName: "square.and.arrow.up")
-                                .font(.body.weight(.medium))
-                                .foregroundStyle(ProfilePalette.deepPlum)
-                                .frame(width: 38, height: 38)
-                                .background(RoundedRectangle(cornerRadius: 10).fill(.white))
-                                .overlay(RoundedRectangle(cornerRadius: 10)
-                                    .strokeBorder(ProfilePalette.deepPlum.opacity(0.5), lineWidth: 1))
-                        }
-                        .accessibilityLabel("Share profile")
-
+                    // The only option is removing a friend; nothing to show otherwise.
+                    if viewModel.status == .friends {
                         Menu {
-                            if viewModel.status == .friends {
-                                Button("Remove friend", role: .destructive) {
-                                    Task { await viewModel.removeFriend() }
-                                }
+                            Button("Remove friend", role: .destructive) {
+                                Task { await viewModel.removeFriend() }
                             }
                             // TODO: Report / Block when those exist
                         } label: {
@@ -120,6 +108,8 @@ struct OtherUserProfileView: View {
                                     .strokeBorder(ProfilePalette.deepPlum.opacity(0.5), lineWidth: 1))
                         }
                         .accessibilityLabel("More options")
+                    } else {
+                        Color.clear.frame(width: 44, height: 38)
                     }
                 }
 

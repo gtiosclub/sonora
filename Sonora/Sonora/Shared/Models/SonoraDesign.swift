@@ -28,9 +28,9 @@ struct ProfileDisplayData: Equatable {
     var level: String
     var xpProgress: String
     var streak: String
+    /// Total time spent speaking in sessions and drills, e.g. "3.5h" or "40 min".
+    var speakingTime: String = "–"
     var bio: String
-    var mastered: [String]
-    var challenging: [String]
 }
 
 // MARK: - Top bar / buttons
@@ -148,33 +148,105 @@ struct StatColumn: View {
     }
 }
 
-struct StatsStrip: View {
-    let level: String
-    let xpProgress: String
-    let streak: String
+/// Three stats in one lavender card (profile Figma): icon, label, value.
+struct ProfileStatsCard: View {
+    struct Stat {
+        let icon: String
+        let label: String
+        let value: String
+        /// Tapping the stat opens its list (e.g. Past drills). nil = not tappable.
+        var action: (() -> Void)? = nil
+    }
+
+    let stats: [Stat]
 
     var body: some View {
         HStack(spacing: 0) {
-            cell("star.fill", "Level", level, tint: ProfilePalette.deepPlum)
-            Divider().frame(height: 44)
-            cell("bolt.fill", "XP", xpProgress, tint: ProfilePalette.deepPlum)
-            Divider().frame(height: 44)
-            cell("flame", "Streak", streak, tint: ProfilePalette.brightOrange)
+            ForEach(Array(stats.enumerated()), id: \.offset) { index, stat in
+                if index > 0 { divider }
+                cell(stat)
+            }
         }
-        .padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 14).fill(ProfilePalette.lavender.opacity(0.25)))
-        .overlay(RoundedRectangle(cornerRadius: 14)
-            .strokeBorder(ProfilePalette.deepPlum.opacity(0.4), lineWidth: 1))
+        .padding(.vertical, 14)
+        .background(RoundedRectangle(cornerRadius: 18).fill(Color(hex: 0xEEEDF8)))
+        .overlay(RoundedRectangle(cornerRadius: 18)
+            .strokeBorder(ProfilePalette.deepPlum.opacity(0.6), lineWidth: 1))
     }
 
-    private func cell(_ icon: String, _ label: String, _ value: String, tint: Color) -> some View {
-        VStack(spacing: 4) {
-            Image(systemName: icon).font(.title3).foregroundStyle(tint.opacity(0.7))
-            Text(label).font(.caption).foregroundStyle(ProfilePalette.deepPlum)
-            Text(value).font(.caption.weight(.bold)).foregroundStyle(ProfilePalette.deepPlum)
+    private var divider: some View {
+        Rectangle()
+            .fill(ProfilePalette.deepPlum.opacity(0.35))
+            .frame(width: 1, height: 64)
+    }
+
+    @ViewBuilder
+    private func cell(_ stat: Stat) -> some View {
+        if let action = stat.action {
+            Button(action: action) { content(stat) }
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity)
+                .accessibilityHint("Shows your \(stat.label.lowercased())")
+        } else {
+            content(stat)
+        }
+    }
+
+    private func content(_ stat: Stat) -> some View {
+        VStack(spacing: 6) {
+            Image(systemName: stat.icon)
+                .font(.system(size: 24, weight: .light))
+                .foregroundStyle(ProfilePalette.deepPlum.opacity(0.75))
+            Text(stat.label)
+                .font(.system(size: 15))
+                .foregroundStyle(ProfilePalette.deepPlum)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Text(stat.value)
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(ProfilePalette.primaryText)
         }
         .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// "Bio:" and the bio text in a white box (profile Figma).
+struct ProfileBioCard: View {
+    let bio: String
+    /// Own profile with no bio: shows "Add a bio" and opens Edit profile.
+    var onAdd: (() -> Void)? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Bio:")
+                .font(.system(size: 17, weight: .bold))
+                .foregroundStyle(ProfilePalette.deepPlum)
+            Group {
+                if bio.isEmpty, let onAdd {
+                    Button(action: onAdd) {
+                        Label("Add a bio", systemImage: "plus")
+                            .font(.system(size: 16))
+                            .foregroundStyle(ProfilePalette.secondaryText)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Text(bio)
+                        .font(.system(size: 16))
+                        .foregroundStyle(ProfilePalette.primaryText)
+                        .lineSpacing(4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, minHeight: 72, alignment: .topLeading)
+            .background(RoundedRectangle(cornerRadius: 18).fill(.white))
+            .overlay(RoundedRectangle(cornerRadius: 18)
+                .strokeBorder(Color(hex: 0xC9C9D3), lineWidth: 1))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -190,71 +262,6 @@ struct ProfileSection<Content: View>: View {
             content
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-struct TopicPill: View {
-    let text: String
-    let color: Color
-    /// Shows an × that removes the topic. Nil = read-only (someone else's profile).
-    var onRemove: (() -> Void)? = nil
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Text(text)
-                .font(.caption)
-                .foregroundStyle(ProfilePalette.primaryText)
-            if let onRemove {
-                Button(action: onRemove) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(ProfilePalette.secondaryText)
-                        .frame(width: 14, height: 14)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Remove \(text)")
-            }
-        }
-        .padding(.leading, 10)
-        .padding(.trailing, onRemove == nil ? 10 : 6)
-        .padding(.vertical, 5)
-        .background(Capsule().fill(color))
-    }
-}
-
-struct TopicCard: View {
-    let title: String
-    let items: [String]
-    let chipColors: [Color]
-    var onAdd: (() -> Void)? = nil
-    var onRemove: ((String) -> Void)? = nil
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.caption.weight(.semibold))
-            ChipFlowLayout(spacing: 6) {
-                ForEach(Array(items.enumerated()), id: \.offset) { index, item in
-                    TopicPill(text: item, color: chipColors[index % chipColors.count],
-                              onRemove: onRemove.map { remove in { remove(item) } })
-                }
-                if let onAdd {
-                    Button(action: onAdd) {
-                        Image(systemName: "plus")
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(ProfilePalette.secondaryText)
-                            .frame(width: 30, height: 26)
-                            .background(Capsule().fill(Color(.systemGray5)))
-                    }
-                    .accessibilityLabel("Add topic")
-                }
-            }
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, minHeight: 110, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 16).fill(ProfilePalette.cardFill))
-        .overlay(RoundedRectangle(cornerRadius: 16)
-            .strokeBorder(ProfilePalette.lavender, lineWidth: 1))
     }
 }
 
@@ -298,56 +305,45 @@ struct ProfileBody<Action: View>: View {
     let data: ProfileDisplayData
     var photo: UIImage? = nil
     var onFriendsTapped: (() -> Void)? = nil
-    var onAddMastered: (() -> Void)? = nil
-    var onAddChallenging: (() -> Void)? = nil
-    var onRemoveMastered: ((String) -> Void)? = nil
-    var onRemoveChallenging: ((String) -> Void)? = nil
     var onDrillsTapped: (() -> Void)? = nil
     var onSessionsTapped: (() -> Void)? = nil
     var onViewProgress: (() -> Void)? = nil
+    /// Own profile: lets an empty bio open Edit profile. nil = someone else's profile.
+    var onEditBio: (() -> Void)? = nil
     @ViewBuilder var action: Action
-
-    private let masteredColors: [Color] = [
-        ProfilePalette.lavender.opacity(0.45),
-        ProfilePalette.calmGreen.opacity(0.3),
-        ProfilePalette.lightApricot.opacity(0.5)
-    ]
 
     var body: some View {
         VStack(spacing: 16) {
             VStack(spacing: 4) {
-                ProfileAvatar(initials: data.initials, photo: photo)
+                if let photo {
+                    ProfileAvatar(initials: data.initials, photo: photo)
+                } else {
+                    UserAvatar(userId: data.userId, size: 160) {
+                        ProfileAvatar(initials: data.initials)
+                    }
+                }
                 Text(data.displayName)
                     .font(.system(size: 28, weight: .bold, design: .rounded))
                     .foregroundStyle(ProfilePalette.deepPlum)
                     .padding(.top, 6)
-                if !data.bio.isEmpty {
-                    Text(data.bio)
-                        .font(.subheadline)
-                        .foregroundStyle(ProfilePalette.secondaryText)
-                        .multilineTextAlignment(.center)
-                }
             }
 
             HStack(spacing: 0) {
-                StatColumn(title: "Drills", value: data.drills, action: onDrillsTapped)
-                StatColumn(title: "Sessions", value: data.sessions, action: onSessionsTapped)
+                StatColumn(title: "Level", value: data.level)
+                StatColumn(title: "Streak", value: data.streak)
                 StatColumn(title: "Friends", value: data.friends, action: onFriendsTapped)
             }
 
             action
 
-            StatsStrip(level: data.level, xpProgress: data.xpProgress, streak: data.streak)
+            ProfileStatsCard(stats: [
+                .init(icon: "figure.run", label: "Drills", value: data.drills, action: onDrillsTapped),
+                .init(icon: "mic", label: "Sessions", value: data.sessions, action: onSessionsTapped),
+                .init(icon: "clock", label: "Speaking Time", value: data.speakingTime),
+            ])
 
-            ProfileSection(title: "Topic Progress:") {
-                HStack(alignment: .top, spacing: 10) {
-                    TopicCard(title: "Mastered Topics:", items: data.mastered,
-                              chipColors: masteredColors, onAdd: onAddMastered,
-                              onRemove: onRemoveMastered)
-                    TopicCard(title: "Challenging Topics:", items: data.challenging,
-                              chipColors: [ProfilePalette.chipRose], onAdd: onAddChallenging,
-                              onRemove: onRemoveChallenging)
-                }
+            if !data.bio.isEmpty || onEditBio != nil {
+                ProfileBioCard(bio: data.bio, onAdd: onEditBio)
             }
 
             if let onViewProgress {

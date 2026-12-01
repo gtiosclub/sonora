@@ -33,8 +33,6 @@ struct PreferenceProfileTestView: View {
                     print(profile)
                     return """
                     Length: \(profile.practiceLength.rawValue), difficulty: \(profile.difficulty.rawValue), feedback: \(profile.feedbackStyle.rawValue)
-                    Good topics: \(profile.goodTopics)
-                    Bad topics: \(profile.badTopics)
                     Modes: \(profile.modes.map(\.rawValue))
                     """
                 }
@@ -44,14 +42,14 @@ struct PreferenceProfileTestView: View {
             Button("Update PreferenceProfile") {
                 run("Updated") { userId in
                     var profile = try await PreferenceProfileService.fetch(for: userId) ?? .sample(userId: userId)
-                    // Toggle history so each tap visibly changes the doc
-                    if let index = profile.goodTopics.firstIndex(of: .history) {
-                        profile.goodTopics.remove(at: index)
+                    // Toggle speech so each tap visibly changes the doc
+                    if let index = profile.modes.firstIndex(of: .speech) {
+                        profile.modes.remove(at: index)
                     } else {
-                        profile.goodTopics.append(.history)
+                        profile.modes.append(.speech)
                     }
                     try await PreferenceProfileService.update(profile, for: userId)
-                    return "PreferenceProfile updated — good topics: \(profile.goodTopics)"
+                    return "PreferenceProfile updated — modes: \(profile.modes.map(\.rawValue))"
                 }
             }
             .buttonStyle(.bordered)

@@ -26,8 +26,8 @@ struct OnboardingView: View {
 
                 VStack(spacing: 6) {
                     Text("Welcome to Sonora")
-                        .font(.largeTitle.weight(.bold))
-                        .foregroundStyle(ProfilePalette.deepPlum)
+                        .font(.system(size: 28, weight: .bold))
+                        .foregroundStyle(HomeColor.purple)
                         .multilineTextAlignment(.center)
                     Text("Practice the conversations that matter.\n Let's set up your profile.")
                         .font(.subheadline)
@@ -135,7 +135,6 @@ struct OnboardingView: View {
             .padding(.bottom, 32)
         }
         .scrollDismissesKeyboard(.interactively)
-        .fontDesign(.rounded)
         .foregroundStyle(ProfilePalette.primaryText)
         .background(ProfilePalette.softBeige.ignoresSafeArea())
     }

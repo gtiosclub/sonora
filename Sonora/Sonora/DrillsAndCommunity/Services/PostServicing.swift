@@ -47,9 +47,9 @@ protocol PostServicing {
     /// Deletes one of the signed-in user's posts, with its comments.
     func deletePost(id: String) async throws
 
-    /// The signed-in user's posts, their friends' posts and anyone's posts shared
-    /// with everyone, newest first.
-    func feed(limit: Int) async throws -> [Post]
+    /// The feed, newest first. `.friends`: the signed-in user's and their friends'
+    /// posts. `.everyone`: those plus anyone's posts shared with everyone.
+    func feed(limit: Int, scope: FeedScope) async throws -> [Post]
     /// One user's posts, newest first. Friends see all of them; anyone else sees
     /// only the ones shared with everyone.
     func posts(by userId: String) async throws -> [Post]
@@ -123,8 +123,9 @@ actor MockPostService: PostServicing {
         commentsByPost[id] = nil
     }
 
-    func feed(limit: Int) async throws -> [Post] {
-        Array(posts.sorted(by: newestFirst).prefix(limit))
+    func feed(limit: Int, scope: FeedScope) async throws -> [Post] {
+        let shown = scope == .everyone ? posts : posts.filter { $0.visibility != .everyone || $0.userId == Self.me }
+        return Array(shown.sorted(by: newestFirst).prefix(limit))
     }
 
     func posts(by userId: String) async throws -> [Post] {
@@ -163,5 +164,17 @@ actor MockPostService: PostServicing {
         guard comment.userId == Self.me else { throw PostError.notAuthor }
         commentsByPost[postId]?.removeAll { $0.id == commentId }
         if let i = posts.firstIndex(where: { $0.id == postId }) { posts[i].commentCount -= 1 }
+    }
+}
+
+/// Whose posts the Community feed shows.
+enum FeedScope: String, CaseIterable, Hashable {
+    case friends, everyone
+
+    var title: String {
+        switch self {
+        case .friends: "Friends"
+        case .everyone: "Everyone"
+        }
     }
 }

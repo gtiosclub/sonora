@@ -125,7 +125,9 @@ struct FriendRequestsView: View {
                 OtherUserProfileView(viewModel: OtherUserProfileViewModel(userId: user.id, service: service))
             } label: {
                 HStack(spacing: 12) {
-                    SmallAvatar(initials: user.initials)
+                    UserAvatar(userId: user.id, size: 44) {
+                        SmallAvatar(initials: user.initials)
+                    }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(user.displayName).font(.subheadline.weight(.bold))
                         Text("@\(user.username)").font(.caption).foregroundStyle(ProfilePalette.secondaryText)

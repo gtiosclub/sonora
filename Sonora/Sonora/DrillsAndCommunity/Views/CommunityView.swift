@@ -13,6 +13,7 @@ struct CommunityView: View {
     @State private var commentsPost: Post?
     /// Someone's profile opened from a post (nil = none open).
     @State private var profileUserId: String?
+    @State private var showAddFriend = false
 
     init(postService: any PostServicing) {
         _viewModel = State(initialValue: CommunityViewModel(postService: postService))
@@ -21,11 +22,18 @@ struct CommunityView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                Text("Community")
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(HomeColor.purple)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 8)
+                ZStack {
+                    Text("Community")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(HomeColor.purple)
+                    HStack {
+                        Spacer()
+                        IconSquareButton(systemImage: "person.badge.plus", label: "Add friends") {
+                            showAddFriend = true
+                        }
+                    }
+                }
+                .padding(.top, 8)
 
                 leaderboardSection
                 activitySection
@@ -42,6 +50,12 @@ struct CommunityView: View {
             if let userId = auth.userID { await viewModel.load(userId: userId) }
         }
         .navigationDestination(item: $profileUserId) { UserProfileDestination(userId: $0) }
+        .sheet(isPresented: $showAddFriend, onDismiss: {
+            // A new friend changes the leaderboard and the feed.
+            if let userId = auth.userID { Task { await viewModel.load(userId: userId) } }
+        }) {
+            AddFriendView(viewModel: AddFriendViewModel())
+        }
         .sheet(isPresented: $showComposer) {
             NewPostView(postService: viewModel.postService) { viewModel.didPost($0) }
         }
@@ -99,10 +113,14 @@ struct CommunityView: View {
                             }
                         }
                         if viewModel.leaderboard?.entries.count ?? 0 <= 1 {
-                            Text("Add friends to see how you stack up.")
-                                .font(.caption)
-                                .foregroundStyle(HomeColor.inactive)
-                                .padding(.vertical, 8)
+                            Button {
+                                showAddFriend = true
+                            } label: {
+                                Label("Add friends to see how you stack up.", systemImage: "person.badge.plus")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(HomeColor.purple)
+                            }
+                            .padding(.vertical, 8)
                         }
                     }
                     .padding(8)
@@ -121,8 +139,10 @@ struct CommunityView: View {
             Text("\(entry.rank)")
                 .font(.system(size: 17, weight: .bold))
                 .frame(width: 20)
-            InitialsAvatar(name: entry.username, size: 36,
-                           fill: isMe ? Color(hex: 0xFFF7E0) : avatarColors[colorIndex % avatarColors.count])
+            UserAvatar(userId: entry.userId, size: 36) {
+                InitialsAvatar(name: entry.username, size: 36,
+                               fill: isMe ? Color(hex: 0xFFF7E0) : avatarColors[colorIndex % avatarColors.count])
+            }
             VStack(alignment: .leading, spacing: 1) {
                 Text(isMe ? "\(entry.username) (You)" : entry.username)
                     .font(.system(size: 15, weight: .semibold))
@@ -160,6 +180,16 @@ struct CommunityView: View {
                 }
             }
 
+            ThemedSegmentedPicker(
+                options: FeedScope.allCases,
+                selection: Binding(
+                    get: { viewModel.feedScope },
+                    set: { scope in Task { await viewModel.setFeedScope(scope) } }
+                )
+            ) { scope in
+                Label(scope.title, systemImage: scope == .everyone ? "globe" : "person.2")
+            }
+
             switch viewModel.feedState {
             case .loading:
                 ProgressView().tint(HomeColor.purple).frame(maxWidth: .infinity).padding(.vertical, 24)
@@ -178,7 +208,9 @@ struct CommunityView: View {
                 HStack(spacing: 14) {
                     Tuxley(mood: .thinking)
                         .frame(width: 52, height: 60)
-                    Text("No activity yet. Share an update, or add friends to see what they're practicing.")
+                    Text(viewModel.feedScope == .friends
+                         ? "No activity yet. Share an update, or add friends to see what they're practicing."
+                         : "No posts yet. Share an update to get things started.")
                         .font(.subheadline)
                         .foregroundStyle(HomeColor.inactive)
                         .fixedSize(horizontal: false, vertical: true)

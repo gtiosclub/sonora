@@ -23,10 +23,6 @@ struct UserProfile: Identifiable, Codable, Equatable {
     var totalSessions: Int
     var totalSpeakingSeconds: Int
 
-    // Topic chips (later these can be derived from PreferenceProfile:
-    // goodTopics -> masteredTopics, badTopics -> challengingTopics, modes -> modes)
-    var masteredTopics: [String]
-    var challengingTopics: [String]
     var modes: [String]
 
     // New in v2 design. Defaulted so older Firestore documents still decode.
@@ -42,8 +38,6 @@ struct UserProfile: Identifiable, Codable, Equatable {
         bio: String,
         totalSessions: Int,
         totalSpeakingSeconds: Int,
-        masteredTopics: [String],
-        challengingTopics: [String],
         modes: [String],
         pronouns: String = "",
         totalDrills: Int = 0
@@ -56,8 +50,6 @@ struct UserProfile: Identifiable, Codable, Equatable {
         self.bio = bio
         self.totalSessions = totalSessions
         self.totalSpeakingSeconds = totalSpeakingSeconds
-        self.masteredTopics = masteredTopics
-        self.challengingTopics = challengingTopics
         self.modes = modes
         self.pronouns = pronouns
         self.totalDrills = totalDrills
@@ -66,7 +58,7 @@ struct UserProfile: Identifiable, Codable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case id, fullName, username, email, phoneNumber, bio
         case totalSessions, totalSpeakingSeconds
-        case masteredTopics, challengingTopics, modes
+        case modes
         case pronouns, totalDrills
     }
 
@@ -80,8 +72,6 @@ struct UserProfile: Identifiable, Codable, Equatable {
         bio = try c.decode(String.self, forKey: .bio)
         totalSessions = try c.decode(Int.self, forKey: .totalSessions)
         totalSpeakingSeconds = try c.decode(Int.self, forKey: .totalSpeakingSeconds)
-        masteredTopics = try c.decode([String].self, forKey: .masteredTopics)
-        challengingTopics = try c.decode([String].self, forKey: .challengingTopics)
         modes = try c.decode([String].self, forKey: .modes)
         // New fields: missing in older documents
         pronouns = try c.decodeIfPresent(String.self, forKey: .pronouns) ?? ""

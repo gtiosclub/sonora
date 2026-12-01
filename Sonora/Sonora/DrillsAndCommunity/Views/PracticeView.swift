@@ -143,12 +143,14 @@ struct PracticeView: View {
         }
     }
 
+    private var goal: Int { StreakService.dailyGoalDrills }
+
     private var dailyGoalCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Daily goal · \(drilledToday ? 1 : 0) of 1 drill")
+            Text("Daily goal · \(drilledToday ? 1 : 0) of \(goal) drill\(goal == 1 ? "" : "s")")
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(HomeColor.text)
-            HomeProgressBar(score: drilledToday ? 100 : 0, color: HomeColor.olive)
+            HomeProgressBar(score: drilledToday ? 100 / goal : 0, color: HomeColor.olive)
             Text(dailyGoalMessage)
                 .font(.caption)
                 .foregroundStyle(HomeColor.text.opacity(0.8))
@@ -329,8 +331,13 @@ struct PracticeView: View {
             sessions = loaded
         }
 
+        // Weakest skills from the latest scored session (what Home and Progress show),
+        // else the stored skill profile.
         var ranked = DrillSkill.allCases
-        if let profile = try? await SkillProfileService.fetch(for: userId) {
+        if let latest = sessions.lazy.compactMap(\.sessionSkillScore).first {
+            ranked = DrillSkill.ranked(in: latest)
+            weakestSkill = ranked.first
+        } else if let profile = try? await SkillProfileService.fetch(for: userId) {
             ranked = DrillSkill.ranked(in: profile)
             weakestSkill = ranked.first
         }
