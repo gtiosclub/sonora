@@ -16,4 +16,7 @@
    <FileRef
       location = "group:SessionHistoryView 4.swift">
    </FileRef>
+   <FileRef
+      location = "group:SessionHistoryView 2.swift">
+   </FileRef>
 </Workspace>
