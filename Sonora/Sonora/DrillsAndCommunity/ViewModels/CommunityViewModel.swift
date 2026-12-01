@@ -18,6 +18,8 @@ final class CommunityViewModel {
     private(set) var leaderboardFailed = false
     private(set) var feed: [Post] = []
     private(set) var feedState: LoadState = .loading
+    /// Friends only, or everyone's public posts too. Changing it reloads the feed.
+    var feedScope: FeedScope = .friends
     var errorMessage: String?
 
     init(postService: any PostServicing) {
@@ -44,8 +46,11 @@ final class CommunityViewModel {
 
     func loadFeed() async {
         if feed.isEmpty { feedState = .loading }
+        let scope = feedScope
         do {
-            feed = try await postService.feed(limit: 50)
+            let posts = try await postService.feed(limit: 50, scope: scope)
+            guard scope == feedScope else { return }   // switched again meanwhile
+            feed = posts
             feedState = .loaded
         } catch {
             print("Feed failed: \(error)")
@@ -90,6 +95,15 @@ final class CommunityViewModel {
             feed.insert(post, at: min(index, feed.count))
             errorMessage = "Couldn't delete the post. \(error.localizedDescription)"
         }
+    }
+
+    /// Switches between friends and everyone, and reloads.
+    func setFeedScope(_ scope: FeedScope) async {
+        guard scope != feedScope else { return }
+        feedScope = scope
+        feed = []
+        feedState = .loading
+        await loadFeed()
     }
 
     /// A new post from the composer goes straight to the top.

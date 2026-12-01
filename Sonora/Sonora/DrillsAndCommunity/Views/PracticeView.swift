@@ -331,8 +331,13 @@ struct PracticeView: View {
             sessions = loaded
         }
 
+        // Weakest skills from the latest scored session (what Home and Progress show),
+        // else the stored skill profile.
         var ranked = DrillSkill.allCases
-        if let profile = try? await SkillProfileService.fetch(for: userId) {
+        if let latest = sessions.lazy.compactMap(\.sessionSkillScore).first {
+            ranked = DrillSkill.ranked(in: latest)
+            weakestSkill = ranked.first
+        } else if let profile = try? await SkillProfileService.fetch(for: userId) {
             ranked = DrillSkill.ranked(in: profile)
             weakestSkill = ranked.first
         }

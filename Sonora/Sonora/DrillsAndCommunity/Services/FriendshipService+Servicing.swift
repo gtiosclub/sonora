@@ -29,6 +29,8 @@ extension FriendshipService: FriendshipServicing {
         let level = XPService.level(for: progress?.lifetimeXP ?? 0)
         // Best-effort: security rules may not let you read other people's friendships.
         let friendCount = try? await acceptedFriendshipCount(for: userId)
+        // Their sessions may not be readable; fall back to the stored total.
+            ?? Double(profile.totalSpeakingSeconds)
 
         return ProfileDisplayData(
             userId: userId,
@@ -38,12 +40,12 @@ extension FriendshipService: FriendshipServicing {
             drills: "\(progress?.completedDrills ?? 0)",
             sessions: "\(sessionCount ?? progress?.completedSessions ?? 0)",
             friends: friendCount.map { "\($0)" } ?? "–",
-            level: "T\(level.tier) L\(level.level)",
+            // Same numbering as your own profile (ProfileViewModel.levelText).
+            level: "\((level.tier - 1) * 10 + level.level)",
             xpProgress: "\(level.xpIntoLevel)/\(level.xpForLevel)",
-            streak: "\(streak) day\(streak == 1 ? "" : "s")",
-            bio: profile.bio,
-            mastered: profile.masteredTopics,
-            challenging: profile.challengingTopics
+            streak: "\(streak) Day\(streak == 1 ? "" : "s")",
+            speakingTime: SpeakingTimeService.format(speakingSeconds),
+            bio: profile.bio
         )
     }
 

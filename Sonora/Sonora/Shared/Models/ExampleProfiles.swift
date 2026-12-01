@@ -31,8 +31,6 @@ let examplePreferenceProfile1 = PreferenceProfile(
     practiceLength: .short,
     difficulty: .moderate,
     feedbackStyle: .detailed,
-    goodTopics: [Topics.architecture, Topics.history],
-    badTopics: [Topics.astronomy],
     modes: [Session.Mode.debate, Session.Mode.interview]
 )
 
@@ -42,8 +40,6 @@ let examplePreferenceProfile2 = PreferenceProfile(
     practiceLength: .medium,
     difficulty: .challenging,
     feedbackStyle: .highLevel,
-    goodTopics: [Topics.politics, Topics.philosophy],
-    badTopics: [Topics.mathematics],
     modes: [Session.Mode.debate]
 )
 

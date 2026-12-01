@@ -94,7 +94,9 @@ struct FriendsListView: View {
                                     userId: friend.id, service: service))
                             } label: {
                                 HStack(spacing: 12) {
-                                    SmallAvatar(initials: friend.initials)
+                                    UserAvatar(userId: friend.id, size: 44) {
+                                        SmallAvatar(initials: friend.initials)
+                                    }
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(friend.displayName).font(.subheadline.weight(.bold))
                                         Text("@\(friend.username)").font(.caption)

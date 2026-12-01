@@ -40,6 +40,17 @@ enum DrillSkill: String, CaseIterable, Identifiable {
         ]
         return scores.sorted { $0.1 < $1.1 }.map(\.0)
     }
+
+    /// The four skills from weakest to strongest, by one session's scores.
+    static func ranked(in score: SessionSkillScore) -> [DrillSkill] {
+        let scores: [(DrillSkill, Int)] = [
+            (.content, score.content.score),
+            (.clarity, score.clarity.score),
+            (.confidence, score.confidence.score),
+            (.engagement, score.engagement.score),
+        ]
+        return scores.sorted { $0.1 < $1.1 }.map(\.0)
+    }
 }
 
 // Which skill each drill type mainly works on. UI metadata only.

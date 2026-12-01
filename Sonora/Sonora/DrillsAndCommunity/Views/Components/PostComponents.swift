@@ -67,7 +67,9 @@ struct PostCard: View {
             HStack(alignment: .top, spacing: 12) {
                 Button { onAuthorTap?() } label: {
                     HStack(alignment: .top, spacing: 12) {
-                        InitialsAvatar(name: post.authorName)
+                        UserAvatar(userId: post.userId, size: 40) {
+                            InitialsAvatar(name: post.authorName)
+                        }
                         VStack(alignment: .leading, spacing: 2) {
                             Text("\(Text(isMine ? "You" : post.authorName).fontWeight(.semibold)) \(post.kind.action)")
                                 .font(.system(size: 15))

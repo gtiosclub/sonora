@@ -28,6 +28,15 @@ struct User: Codable, Equatable, Identifiable {
     
     // MARK: FOR STREAK LOGIC
     var lastDrillDate: Date?
+
+    /// Name entered at onboarding (Users/{uid}.fullName). Empty or missing for some users.
+    var fullName: String? = nil
+
+    /// The user's name, or their username when no name was entered.
+    var displayName: String {
+        let name = (fullName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? username : name
+    }
     
     /// Resets the streak when it has lapsed. Call when the app opens.
     /// A streak survives a missed day if a streak freeze is left (StreakService uses it
@@ -83,8 +92,6 @@ extension User {
 //            preferenceProfile: PreferenceProfile(
 //                id: UUID().uuidString,
 //                userId: userId,
-//                goodTopics: [],
-//                badTopics: [],
 //                modes: []
 //            )
         )

@@ -15,6 +15,8 @@ struct MainTabView: View {
     // MockFriendshipService is still there for previews.
     @State private var friendshipService: any FriendshipServicing = FriendshipService()
     @State private var postService: any PostServicing = PostService()
+    /// The tab bar steps aside while typing, instead of riding up on the keyboard.
+    @State private var keyboardShown = false
 
     enum Tab: String, CaseIterable {
         case home = "Home", practice = "Practice", community = "Community", profile = "Profile"
@@ -52,10 +54,18 @@ struct MainTabView: View {
         // applied out here aren't passed into the NavigationStacks.
         VStack(spacing: 0) {
             tabContent
-            tabBar
-                .padding(.top, 8)
+            if !keyboardShown {
+                tabBar
+                    .padding(.top, 8)
+            }
         }
         .background(HomeColor.background.ignoresSafeArea())
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            keyboardShown = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            keyboardShown = false
+        }
     }
 
     private var tabContent: some View {
@@ -76,6 +86,9 @@ struct MainTabView: View {
                                 friendshipService: friendshipService,
                                 postService: postService)
                 }
+                // Rebuilt once the signed-in user loads, so the profile (and its photo)
+                // never sticks to the placeholder it started with.
+                .id(auth.currentUser?.userId ?? "loading")
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -90,7 +103,7 @@ struct MainTabView: View {
             id: user.userId, fullName: "", username: user.username,
             email: user.email, phoneNumber: "", bio: "",
             totalSessions: 0, totalSpeakingSeconds: 0,
-            masteredTopics: [], challengingTopics: [], modes: [])
+            modes: [])
     }
 
     /// White pill bar: the selected tab is olive (filled icon), the rest purple.
