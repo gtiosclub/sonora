@@ -53,6 +53,11 @@ enum SessionHistoryService {
     /// the heatmap's columns. Uses the scores saved on the session when they
     /// belong to this user, otherwise the user's own Feedback document.
     static func skillScores(userID: String) async throws -> [SessionSkillScore] {
+        try await datedSkillScores(userID: userID).map(\.score)
+    }
+
+    /// `skillScores(userID:)` with when each session happened and its mode, oldest to newest.
+    static func datedSkillScores(userID: String) async throws -> [(date: Date, mode: Session.Mode, score: SessionSkillScore)] {
         let oldestFirst = try await fetchCompletedSessions(userID: userID).reversed()
 
         // Only sessions without this user's scores on the document need an extra read.
@@ -74,8 +79,9 @@ enum SessionHistoryService {
 
         let mapper = SessionScoreMapper()
         return oldestFirst.compactMap { session in
-            session.ownSkillScore(for: userID)
+            let score = session.ownSkillScore(for: userID)
                 ?? feedback[session.id].map { mapper.make(from: $0, sessionID: session.id, userID: userID) }
+            return score.map { (session.sortDate, session.mode, $0) }
         }
     }
 }

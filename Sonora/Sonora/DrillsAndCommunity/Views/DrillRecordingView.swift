@@ -482,6 +482,7 @@ final class DrillRecordingModel {
                 transcript: words.map(\.text).joined(separator: " "),
                 results: Self.resultsText(scores, overall: result.overall, summary: result.report.summary),
                 skillScore: skillScore,
+                scores: scores,
                 improvement: improvement,
                 recordingPath: uploadedPath,
                 recordingIsVideo: camera != nil

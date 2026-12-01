@@ -17,7 +17,8 @@ struct ProfileView: View {
     @State private var showNotifications = false
     @State private var showFriends = false
     @State private var pendingRequests = 0
-    @State private var sharingBadge: AchievementDefinition?
+    /// The badge whose details are open (nil = none).
+    @State private var selectedBadge: AchievementDefinition?
     @State private var showDrillHistory = false
     @State private var showSessionHistory = false
     /// Which topic list the "Add topic" prompt adds to (nil = prompt closed).
@@ -113,11 +114,9 @@ struct ProfileView: View {
                 }
 
                 ProfileSection(title: "Badges:") {
-                    if postService != nil {
-                        Text("Tap a badge you've earned to share it.")
-                            .font(.caption)
-                            .foregroundStyle(ProfilePalette.secondaryText)
-                    }
+                    Text("Tap a badge to see how to earn it\(postService != nil ? ", or share one you've earned" : "").")
+                        .font(.caption)
+                        .foregroundStyle(ProfilePalette.secondaryText)
                     ForEach([AchievementDefinition.Category.drills, .sessions, .streak], id: \.self) { category in
                         Text(badgeHeading(category))
                             .font(.footnote.weight(.semibold))
@@ -127,15 +126,15 @@ struct ProfileView: View {
                             ForEach(viewModel.allBadges.filter { $0.category == category }) { badge in
                                 let earned = viewModel.isEarned(badge)
                                 Button {
-                                    sharingBadge = badge
+                                    selectedBadge = badge
                                 } label: {
                                     BadgeView(emoji: badge.emoji,
                                               name: badge.name,
                                               earned: earned)
                                 }
                                 .buttonStyle(.plain)
-                                .disabled(!earned || postService == nil)
-                                .accessibilityHint(earned && postService != nil ? "Shares this badge with your friends" : "")
+                                .accessibilityValue(earned ? "Earned" : "Not earned")
+                                .accessibilityHint(earned ? "Shows when you earned it" : "Shows how to earn it")
                             }
                         }
                     }
@@ -176,16 +175,13 @@ struct ProfileView: View {
                             service: friendshipService)
         }
         .onChange(of: showNotifications) { _, isOpen in if !isOpen { refreshCounts() } }
-        // Opt-in sharing: an earned badge opens the composer with the badge attached.
-        .sheet(item: $sharingBadge) { badge in
-            if let postService {
-                NewPostView(
-                    postService: postService,
-                    title: "Share badge",
-                    draft: NewPost(content: "", kind: .badgeEarned,
-                                   snapshot: "\(badge.emoji) \(badge.name)", badgeId: badge.id)
-                ) { _ in }
-            }
+        // How to earn it, when it was earned, and (if earned) sharing it.
+        .sheet(item: $selectedBadge) { badge in
+            BadgeDetailView(badge: badge,
+                            earned: viewModel.isEarned(badge),
+                            earnedAt: viewModel.earnedDate(for: badge),
+                            progress: viewModel.progress(for: badge),
+                            postService: postService)
         }
         .onChange(of: showFriends) { _, isOpen in if !isOpen { refreshCounts() } }
         .task {

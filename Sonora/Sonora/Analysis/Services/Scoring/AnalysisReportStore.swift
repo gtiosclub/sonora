@@ -18,7 +18,8 @@ struct AnalysisReportStore {
     /// - Also writes `sessionSkillScore` and `summary` onto the Session document (what
     ///   Drills reads), unless the other participant's scores are already there: that
     ///   field holds one user's scores, so it isn't overwritten with someone else's.
-    /// - Counts the session for the user (completed sessions, XP, badges).
+    /// - Counts the session for the user (completed sessions, XP, badges), then
+    ///   updates their SkillProfile averages.
     ///
     /// Throws if the session document doesn't exist.
     func save(_ report: AnalysisReport, sessionID: String, userID: String) async throws {
@@ -43,9 +44,14 @@ struct AnalysisReportStore {
         try await UserProgressService.recordSessionCompletion(
             sessionID: sessionID, userId: userID, scores: skillScore
         )
+        let sessionDoc = try await ref.getDocument()
 
-        let existingOwner = try await ref.getDocument()
-            .get("sessionSkillScore.userId") as? String
+        // After XP (which compares against the old profile): fold this session into
+        // the user's SkillProfile. Its mode picks the overall's weights.
+        let mode = (sessionDoc.get("mode") as? String).flatMap(Session.Mode.init(rawValue:)) ?? .speech
+        await refreshSkillProfile(userID: userID, latest: skillScore, mode: mode)
+
+        let existingOwner = sessionDoc.get("sessionSkillScore.userId") as? String
         guard existingOwner == nil || existingOwner == userID || existingOwner == "" else { return }
 
         try await ref.updateData([
@@ -103,6 +109,21 @@ struct AnalysisReportStore {
             ]
             feedback["content"] = side.report.scores.content ?? FieldValue.delete()
             try await ref.collection("Feedback").document(side.userID).setData(feedback, merge: true)
+        }
+
+        // Each debater's SkillProfile, now that XP is counted and their Feedback is saved.
+        for entry in skillScores {
+            await refreshSkillProfile(userID: entry.userID, latest: entry.score, mode: .debate)
+        }
+    }
+
+    /// Rebuilds the user's SkillProfile. A failure is only logged: the session itself
+    /// is saved, and the Profile screen rebuilds the SkillProfile on its next load.
+    private func refreshSkillProfile(userID: String, latest: SessionSkillScore, mode: Session.Mode) async {
+        do {
+            try await SkillProfileService.refresh(for: userID, includingSession: (latest, mode))
+        } catch {
+            print("SkillProfile refresh failed for \(userID): \(error.localizedDescription)")
         }
     }
 }

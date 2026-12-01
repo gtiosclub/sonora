@@ -10,6 +10,14 @@ struct SessionScoreHistoryStore {
         // in `SessionHistoryService` via `Session.ownSkillScore(for:)`.
         try await SessionHistoryService.skillScores(userID: userID)
     }
+
+    /// Each completed session's overall, oldest to newest, scored with that session's
+    /// own speech type (`SessionScorer.overall`). For trends and sparklines.
+    func overallHistory(forUserID userID: String) async throws -> [(sessionID: String, overall: Int)] {
+        try await SessionHistoryService.datedSkillScores(userID: userID).map {
+            ($0.score.id, SessionScorer.overall(for: $0.score, speechType: $0.mode.speechType))
+        }
+    }
 }
 
 #if DEBUG

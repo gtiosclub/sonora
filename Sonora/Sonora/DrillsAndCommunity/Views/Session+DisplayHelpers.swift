@@ -63,7 +63,7 @@ struct DebateOutcomeBadge: View {
     }
 }
 
-// `averageScore(for:)` and `detailText(for:)` (per-viewer, so a debate shows the
+// `overallScore(for:)` and `detailText(for:)` (per-viewer, so a debate shows the
 // viewer's own scores rather than whoever's single score last landed on the doc) live
 // in RecentSessionRow.swift. There is intentionally no user-agnostic version: reading
 // the single `sessionSkillScore` field directly showed the opponent's score on debates.
