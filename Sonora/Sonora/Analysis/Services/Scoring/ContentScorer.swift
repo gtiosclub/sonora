@@ -50,6 +50,27 @@ struct ContentScorer {
         }
     }
 
+    /// A short, user-facing reason the Content score is missing *because the on-device
+    /// model can't run*, or `nil` when the model is available (so a missing score then
+    /// means the transcript was too short, or a one-off error). The view shows this on
+    /// the Content row instead of a bare "Not scored yet".
+    static var unavailabilityMessage: String? {
+        switch SystemLanguageModel.default.availability {
+        case .available:
+            return nil
+        case .unavailable(.appleIntelligenceNotEnabled):
+            return "Turn on Apple Intelligence to score"
+        case .unavailable(.deviceNotEligible):
+            return "Not supported on this device"
+        case .unavailable(.modelNotReady):
+            return "Apple Intelligence still setting up"
+        case .unavailable:
+            return "Content scoring unavailable"
+        @unknown default:
+            return "Content scoring unavailable"
+        }
+    }
+
     // MARK: - Prompt pieces (exposed for testing)
 
     /// Rubric instructions, tailored to the session type. Kept out of the per-call

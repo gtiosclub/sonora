@@ -53,4 +53,22 @@ struct AnalysisReportStore {
             "summary": report.summary
         ])
     }
+
+    /// Writes each debater's scores under `userScores.{userID}` so both players'
+    /// Progress and Home reflect their own debate. The single `sessionSkillScore`
+    /// field can't represent two people, so it's left untouched for debates; readers
+    /// resolve per user via `Session.skillScore(for:)`.
+    func saveDebate(_ report: DebateReport, sessionID: String) async throws {
+        var update: [String: Any] = [:]
+        for side in report.sides {
+            let skillScore = SessionScoreMapper().make(
+                from: side.report.scores, sessionID: sessionID, userID: side.userID
+            )
+            update["userScores.\(side.userID)"] = try Firestore.Encoder().encode(skillScore)
+        }
+        guard !update.isEmpty else { return }
+
+        let ref = Firestore.firestore().collection("Sessions").document(sessionID)
+        try await ref.updateData(update)
+    }
 }
