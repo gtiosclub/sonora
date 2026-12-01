@@ -25,6 +25,10 @@ struct Session: Identifiable, Codable, Equatable {
     /// Per-participant scores, keyed by userID. Used by debates (two people, two
     /// scores); solo sessions leave this nil and use `sessionSkillScore`.
     var userScores: [String: SessionSkillScore]? = nil
+    /// Winning debater's userID, mirrored from the DebateReport so history rows can show
+    /// a win/loss badge without loading the full report. Empty string = tie/undecided;
+    /// nil = not a debate or analyzed before this was stored.
+    var debateWinnerUserID: String? = nil
     var summary: String?
     var prompt: String?
     var analysis: String?

@@ -39,6 +39,19 @@ struct LiveSessionAnalysisView: View {
         session.mode == .debate && session.opponentType == .human && session.participants.count == 2
     }
 
+    /// A debate against the AI has no opponent recording to score, so it runs the solo
+    /// delivery analysis instead of the two-sided flow. Shown as a banner so the result
+    /// doesn't read like a broken debate (no winner, only your scores).
+    private var isAIDebate: Bool {
+        session.mode == .debate && session.opponentType == .ai
+    }
+
+    private var soloNote: String? {
+        isAIDebate
+            ? "Practice vs AI — this is your delivery feedback. AI debates aren't scored head-to-head, so there's no winner."
+            : nil
+    }
+
     var body: some View {
         Group {
             switch phase {
@@ -52,13 +65,14 @@ struct LiveSessionAnalysisView: View {
                 statusView(title: "Analysis unavailable", subtitle: message, showsProgress: false)
             case .debateReady(let report, let urls):
                 DebateReviewView(report: report, currentUserID: userID,
-                                 videoURLs: urls, onFinish: onFinish)
+                                 videoURLs: urls, sessionID: session.id, onFinish: onFinish)
             case .ready(let url):
                 SessionReviewView(
                     videoURL: url,
                     speechType: speechType,
                     userID: userID,
-                    sessionID: session.id
+                    sessionID: session.id,
+                    note: soloNote
                 )
                 // SessionFeedbackView hides the nav bar, so add an explicit way out.
                 .overlay(alignment: .topTrailing) {
@@ -142,11 +156,18 @@ struct LiveSessionAnalysisView: View {
             guard sides.count == 2 else { throw PrepError.stillProcessing }
 
             let report = await DebateAnalyzer().analyze(sides: sides, prompt: session.prompt)
-            try? await store.save(report, sessionID: session.id)
-            // Write each debater's scores to the session so both players' Progress/Home
-            // reflect their own debate (resolved per user via Session.skillScore(for:)).
-            try? await AnalysisReportStore().saveDebate(report, sessionID: session.id)
-            phase = .debateReady(report, urls)
+
+            // Both debaters' devices may analyze independently, so their scores/winner can
+            // differ. Converge on ONE report: if the other device already stored one while
+            // we were analyzing, keep that; otherwise store ours (and each debater's scores
+            // on the session, resolved per user via Session.skillScore(for:)). Then display
+            // whatever is authoritative in storage so both ends show identical results.
+            if (try? await store.load(sessionID: session.id)) == nil {
+                try? await store.save(report, sessionID: session.id)
+                try? await AnalysisReportStore().saveDebate(report, sessionID: session.id)
+            }
+            let authoritative = (try? await store.load(sessionID: session.id)) ?? report
+            phase = .debateReady(authoritative, urls)
         } catch let error as PrepError {
             phase = .failed(error.message)
         } catch {

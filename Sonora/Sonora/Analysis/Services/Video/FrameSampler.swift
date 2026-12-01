@@ -24,21 +24,33 @@ struct FrameSampler {
 
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true       // keeps the video upright
-        generator.requestedTimeToleranceBefore = .zero        // get the exact frame we ask for
-        generator.requestedTimeToleranceAfter = .zero
+        // Allow snapping to a nearby decoded frame instead of decoding each exact frame.
+        // Exact (.zero) extraction forces a decode from the nearest keyframe every time,
+        // which is dramatically slower; gaze/posture trends don't need frame-exact times.
+        generator.requestedTimeToleranceBefore = CMTime(seconds: 0.5, preferredTimescale: 600)
+        generator.requestedTimeToleranceAfter = CMTime(seconds: 0.5, preferredTimescale: 600)
+        // Downscale large (often 4K) frames: Vision face/pose don't need full resolution,
+        // and smaller images both decode and analyze much faster. Aspect ratio is kept.
+        generator.maximumSize = CGSize(width: 1280, height: 1280)
 
         let secondsBetweenFrames = 1.0 / framesPerSecond
-        var frames: [Frame] = []
+        var times: [CMTime] = []
         var timestamp = 0.0
-
         while timestamp < videoLength {
-            let time = CMTime(seconds: timestamp, preferredTimescale: 600)
-            let (cgImage, _) = try await generator.image(at: time)
-            frames.append(Frame(image: UIImage(cgImage: cgImage), timestamp: timestamp))
+            times.append(CMTime(seconds: timestamp, preferredTimescale: 600))
             timestamp += secondsBetweenFrames
         }
 
-        return frames
+        // Batch generation streams frames in one efficient forward pass over the video,
+        // rather than seeking per frame. Tag each with the time we asked for so spacing
+        // stays uniform for the downstream trend analysis.
+        var frames: [Frame] = []
+        for await result in generator.images(for: times) {
+            if case .success(let requestedTime, let image, _) = result {
+                frames.append(Frame(image: UIImage(cgImage: image), timestamp: requestedTime.seconds))
+            }
+        }
+        return frames.sorted { $0.timestamp < $1.timestamp }
     }
 }
 

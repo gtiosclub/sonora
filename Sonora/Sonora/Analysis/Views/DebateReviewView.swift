@@ -15,14 +15,16 @@ struct DebateReviewView: View {
     var videoURLs: [String: URL] = [:]
     /// Dismisses the whole flow.
     var onFinish: () -> Void = {}
+    var sessionID: String? = nil
 
     @State private var selected: Int
 
     init(report: DebateReport, currentUserID: String,
-         videoURLs: [String: URL] = [:], onFinish: @escaping () -> Void = {}) {
+         videoURLs: [String: URL] = [:], sessionID: String? = nil, onFinish: @escaping () -> Void = {}) {
         self.report = report
         self.currentUserID = currentUserID
         self.videoURLs = videoURLs
+        self.sessionID = sessionID
         self.onFinish = onFinish
         _selected = State(initialValue: report.sides.firstIndex { $0.userID == currentUserID } ?? 0)
     }
@@ -38,7 +40,9 @@ struct DebateReviewView: View {
                     feedback: feedback(for: side),
                     transcript: side.transcript,
                     report: side.report,
-                    videoURL: videoURLs[side.userID]
+                    videoURL: videoURLs[side.userID],
+                    sessionID: side.userID == currentUserID ? sessionID : nil,
+                    userID: side.userID == currentUserID ? currentUserID : nil
                 )
                 .id(side.userID)   // rebuild the summary when switching debaters
             }
@@ -130,7 +134,9 @@ struct DebateReviewView: View {
     }
 
     private func label(for userID: String) -> String {
-        userID == currentUserID ? "You" : "Opponent"
+        if userID == currentUserID { return "You" }
+        let name = report.side(for: userID)?.displayName ?? ""
+        return name.isEmpty ? "Opponent" : name
     }
 
     private func feedback(for side: DebateReport.Side) -> SessionFeedback {

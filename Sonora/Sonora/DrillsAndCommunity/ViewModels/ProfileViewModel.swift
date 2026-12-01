@@ -48,6 +48,50 @@ final class ProfileViewModel: ObservableObject {
         self.streak = streak
         if let sessionScores { self.sessionScores = sessionScores }
         self.repository = repository ?? MockProfileRepository(profile: profile)
+        // The Profile tab is rebuilt (new view model) each time it's selected, so show
+        // the last-loaded numbers immediately instead of placeholders that flicker to
+        // the real values once `load()` returns.
+        seedFromCache()
+    }
+
+    // MARK: - Cross-visit cache
+    // A snapshot of the loaded numbers, kept per user so a freshly created view model
+    // paints the correct values right away; `load()` then refreshes and re-caches.
+    private struct Snapshot {
+        var profile: UserProfile
+        var streak: Int
+        var streakTier: Int
+        var totalXP: Int
+        var xpLevel: XPLevel
+        var completedSessions: Int?
+        var completedDrills: Int?
+        var speakingSeconds: Double?
+        var earnedIDs: Set<String>
+        var sessionScores: [SessionSkillScore]
+    }
+    private static var cache: [String: Snapshot] = [:]
+
+    private func seedFromCache() {
+        guard let snap = Self.cache[profile.id] else { return }
+        profile = snap.profile
+        streak = snap.streak
+        streakTier = snap.streakTier
+        totalXP = snap.totalXP
+        xpLevel = snap.xpLevel
+        completedSessions = snap.completedSessions
+        completedDrills = snap.completedDrills
+        speakingSeconds = snap.speakingSeconds
+        earnedIDs = snap.earnedIDs
+        sessionScores = snap.sessionScores
+    }
+
+    private func saveToCache() {
+        Self.cache[profile.id] = Snapshot(
+            profile: profile, streak: streak, streakTier: streakTier,
+            totalXP: totalXP, xpLevel: xpLevel,
+            completedSessions: completedSessions, completedDrills: completedDrills,
+            speakingSeconds: speakingSeconds, earnedIDs: earnedIDs,
+            sessionScores: sessionScores)
     }
 
     // MARK: - Display values
@@ -100,20 +144,29 @@ final class ProfileViewModel: ObservableObject {
         guard !sessionScores.isEmpty else { return [] }
         var wContent = 0.0, wClarity = 0.0, wConfidence = 0.0, wEngagement = 0.0
         var totalWeight = 0.0
+        // Content is optional (0 = not scored, e.g. Apple Intelligence off), so it has
+        // its own weight so unscored sessions don't drag the Content average down.
+        var contentWeight = 0.0
         for (i, s) in sessionScores.enumerated() {
             let w = Double(i + 1)
             totalWeight += w
-            wContent += Double(s.content.score) * w
+            if s.content.score > 0 {
+                wContent += Double(s.content.score) * w
+                contentWeight += w
+            }
             wClarity += Double(s.clarity.score) * w
             wConfidence += Double(s.confidence.score) * w
             wEngagement += Double(s.engagement.score) * w
         }
-        return [
-            ("Content", Int((wContent / totalWeight).rounded())),
-            ("Clarity", Int((wClarity / totalWeight).rounded())),
-            ("Confidence", Int((wConfidence / totalWeight).rounded())),
-            ("Engagement", Int((wEngagement / totalWeight).rounded()))
-        ]
+        var averages: [(name: String, score: Int)] = []
+        // Omit Content entirely when no session scored it, rather than showing a 0.
+        if contentWeight > 0 {
+            averages.append(("Content", Int((wContent / contentWeight).rounded())))
+        }
+        averages.append(("Clarity", Int((wClarity / totalWeight).rounded())))
+        averages.append(("Confidence", Int((wConfidence / totalWeight).rounded())))
+        averages.append(("Engagement", Int((wEngagement / totalWeight).rounded())))
+        return averages
     }
 
     var overallScore: Int {
@@ -186,6 +239,9 @@ final class ProfileViewModel: ObservableObject {
            !scores.isEmpty {
             sessionScores = scores
         }
+
+        // Remember this load so the next visit to the tab shows these numbers instantly.
+        saveToCache()
     }
 
     // MARK: - Actions

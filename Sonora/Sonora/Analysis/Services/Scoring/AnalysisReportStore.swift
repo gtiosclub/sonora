@@ -60,16 +60,33 @@ struct AnalysisReportStore {
     /// resolve per user via `Session.skillScore(for:)`.
     func saveDebate(_ report: DebateReport, sessionID: String) async throws {
         var update: [String: Any] = [:]
+        var skillScores: [(userID: String, score: SessionSkillScore)] = []
         for side in report.sides {
             let skillScore = SessionScoreMapper().make(
                 from: side.report.scores, sessionID: sessionID, userID: side.userID
             )
             update["userScores.\(side.userID)"] = try Firestore.Encoder().encode(skillScore)
+            skillScores.append((side.userID, skillScore))
         }
         guard !update.isEmpty else { return }
 
+        // Mirror the winner onto the session so history rows can show a win/loss badge
+        // without loading the full DebateReport. "" means tie/undecided.
+        update["debateWinnerUserID"] = report.winnerUserID ?? ""
+
         let ref = Firestore.firestore().collection("Sessions").document(sessionID)
         try await ref.updateData(update)
+
+        // Count the session for each debater (completed sessions, XP, badges). This is the
+        // debate equivalent of the solo `save` path's completion recording: RecordingFinisher
+        // now skips the solo SessionAnalyzer/save block for debates, so XP would otherwise
+        // never be awarded. Idempotent per user via the `countedFor` marker, so recording
+        // both sides here (and from either device) is safe.
+        for entry in skillScores {
+            try await UserProgressService.recordSessionCompletion(
+                sessionID: sessionID, userId: entry.userID, scores: entry.score
+            )
+        }
 
         // Also mirror the solo save path's per-user Feedback doc for each debater, so
         // every downstream reader (Drills, Past sessions, heatmap) picks up that

@@ -49,7 +49,10 @@ struct DeepgramTranscriptionService {
         request.httpMethod = "POST"
         request.setValue("Token \(apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue(Self.contentType(for: fileURL), forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = 120
+        // Bounded so a flaky network fails fast rather than stalling analysis for minutes.
+        // Deepgram returns in a few seconds on a decent link, so this won't cut off calls
+        // that would otherwise succeed.
+        request.timeoutInterval = 45
 
         do {
             // Streams the file from disk instead of loading it all into memory.

@@ -5,8 +5,6 @@
 //  Created by Nabiha Khalid on 16/10/26.
 //
 
-
-
 import SwiftUI
 import Observation
 
@@ -20,9 +18,10 @@ struct PairingSetupView: View {
     @State private var selectedDebateTopic: DebateTopic = .aiInEducation
     @State private var practicePartner = "Live person"
     @State private var waitingMode: Session.Mode = .interview
+    @State private var isMatching = false
 
     @State private var matchingError: String?
-    
+
     let practiceTypes = [
         "Select",
         "Interview Practice",
@@ -36,170 +35,165 @@ struct PairingSetupView: View {
     init(initialPartner: String = "Live person") {
         _practicePartner = State(initialValue: initialPartner)
     }
-    
+
+    private var canMatch: Bool { practiceType != "Select" && !isMatching }
+
     var body: some View {
         NavigationStack(path: $router.path) {
-            AppLayout {
-                VStack(alignment: .leading, spacing: 20) {
-                    
-                    Text("Join A Practice Session")
-                        .font(.title2)
-                        .bold()
+            VStack(spacing: 0) {
 
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("PRACTICE WITH")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        
-                        HStack(spacing: 12) {
-                            ForEach(practicePartners, id: \.self) { partner in
-                                let isSelected = practicePartner == partner
-                                
-                                Button {
-                                    practicePartner = partner
-                                } label: {
-                                    VStack(alignment: .leading, spacing: 10) {
-                                        Image(systemName: partner == "Live person"
-                                              ? "person.2"
-                                              : "sparkles")
-                                        .font(.title2)
-                                        
-                                        Text(partner)
-                                            .font(.headline)
-                                        
-                                        Text(partner == "Live person"
-                                             ? "Practice with another user"
-                                             : "Practice with AI")
-                                        .font(.caption)
-                                        .foregroundStyle(
-                                            isSelected ? .white.opacity(0.8) : .secondary
+                // Scrollable setup content
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+
+                        // Close button
+                        HStack {
+                            Spacer()
+
+                            Button {
+                                dismiss()
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(HomeColor.text)
+                                    .frame(width: 40, height: 40)
+                                    .background(.white, in: Circle())
+                                    .overlay(
+                                        Circle().stroke(
+                                            HomeColor.lavender,
+                                            lineWidth: 1
                                         )
-                                        .multilineTextAlignment(.leading)
-                                    }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(12)
-                                    .frame(height: 112)
-                                    .background(isSelected ? Color.black : Color.white)
-                                    .foregroundStyle(isSelected ? .white : .primary)
-                                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                                    .overlay {
-                                        RoundedRectangle(cornerRadius: 10)
-                                            .stroke(
-                                                isSelected ? Color.black : Color.gray.opacity(0.4),
-                                                lineWidth: 1
-                                            )
-                                    }
-                                }
-                                .buttonStyle(.plain)
+                                    )
                             }
+                            .accessibilityLabel("Close")
                         }
-                    }
-                    
-                    // Practice type
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("PRACTICE TYPE")
-                            .font(.caption)
-                        
-                        Picker("Practice Type", selection: $practiceType) {
-                            ForEach(practiceTypes, id: \.self) { type in
-                                Text(type)
-                            }
-                        }
-                        .tint(.black)
-                        .frame(maxWidth: .infinity)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 6)
-                                .stroke(Color.gray)
-                        )
-                    }
-                    
-                    // Topic
-                    if practiceType == "Debate" {
+
+                        // Header
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("DEBATE TOPIC")
-                                .font(.caption)
-                            
-                            Picker("Debate Topic", selection: $selectedDebateTopic) {
-                                ForEach(DebateTopic.allCases) { topic in
-                                    Text(topic.question)
-                                        .tag(topic)
+                            Text("Let's Practice!")
+                                .font(.system(size: 30, weight: .bold))
+                                .foregroundStyle(HomeColor.text)
+
+                            Text("Build confidence, one conversation at a time.")
+                                .font(.system(size: 15))
+                                .foregroundStyle(HomeColor.text.opacity(0.65))
+                        }
+
+                        // Practice partner
+                        VStack(alignment: .leading, spacing: 10) {
+                            sectionLabel("Practice Partner")
+
+                            HStack(spacing: 12) {
+                                ForEach(practicePartners, id: \.self) { partner in
+                                    partnerCard(partner)
                                 }
                             }
-                            .tint(.black)
-                            .frame(maxWidth: .infinity)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 6)
-                                    .stroke(Color.gray)
-                            )
                         }
-                    }
-                    
-                    Spacer()
 
-                    Button {
-                        Task { @MainActor in
-                            do {
-                                print("button called")
-                                let selectedMode: Session.Mode
-                                switch practiceType {
-                                case "Interview Practice":
-                                    selectedMode = .interview
-                                case "Debate":
-                                    selectedMode = .debate
-                                case "Public Speaking":
-                                    selectedMode = .speech
-                                default:
-                                    selectedMode = .interview
-                                }
+                        // Practice type
+                        VStack(alignment: .leading, spacing: 12) {
+                            sectionLabel("What would you like to practice?")
 
-                                waitingMode = selectedMode
-
-
-                                if practicePartner == "AI partner" {
-                                    let session = try await createAISession(
-                                        userId: auth.currentUser?.id ?? "",
-                                        mode: selectedMode,
-                                        topic: selectedMode == .debate ? selectedDebateTopic : nil
-                                    )
-                                    routeToSession(session)
-                                } else {
-                                    let matchingStartedAt = Date()
-                                    let session = try await requestRandomMatch(
-                                        userId: auth.currentUser?.id ?? "",
-                                        mode: selectedMode,
-                                        topic: selectedMode == .debate ? selectedDebateTopic : nil
-                                    )
-                                    
-                                    if let session {
-                                        routeToSession(session)
-                                        print("session found")
-                                    } else {
-                                        router.path.append(.waiting(matchingStartedAt))
-                                        print("session not found")
+                            Menu {
+                                Picker("Practice Type", selection: $practiceType) {
+                                    ForEach(practiceTypes, id: \.self) { type in
+                                        Text(type).tag(type)
                                     }
                                 }
-                            } catch {
-                                print("Matching failed: \(error)")
-                                matchingError = error.localizedDescription
+                            } label: {
+                                fieldLabel(
+                                    practiceType == "Select"
+                                        ? "Choose a practice type"
+                                        : practiceType,
+                                    isPlaceholder: practiceType == "Select"
+                                )
+                                .frame(height: 54)
                             }
                         }
-                        
-                    } label: {
-                        Text("Find a match")
-                            .foregroundColor(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding()
-                            .background(Color.black)
-                            .cornerRadius(6)
-                    }
 
+                        // Debate topic
+                        if practiceType == "Debate" {
+                            VStack(alignment: .leading, spacing: 10) {
+                                sectionLabel("Topic")
+
+                                Menu {
+                                    Picker(
+                                        "Debate Topic",
+                                        selection: $selectedDebateTopic
+                                    ) {
+                                        ForEach(DebateTopic.allCases) { topic in
+                                            Text(topic.question).tag(topic)
+                                        }
+                                    }
+                                } label: {
+                                    fieldLabel(
+                                        selectedDebateTopic.question,
+                                        isPlaceholder: false
+                                    )
+                                }
+                            }
+                        }
+
+                        // Session length
+                        Text("Session Length: 20 mins")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(HomeColor.text)
+
+                        // Tuxley
+                        VStack(spacing: 8) {
+                            Tuxley(mood: .mic)
+                                .frame(width: 175, height: 190)
+
+                            Text("Ready to find your voice?")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(HomeColor.text)
+
+                            Text("Tuxley is cheering you on!")
+                                .font(.system(size: 13))
+                                .foregroundStyle(HomeColor.text.opacity(0.6))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 12)
+                    .padding(.bottom, 20)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
-            }
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Close") { dismiss() }
+                .scrollIndicators(.hidden)
+
+                // Fixed bottom button — outside the ScrollView
+                Button {
+                    findMatch()
+                } label: {
+                    HStack(spacing: 8) {
+                        if isMatching {
+                            ProgressView()
+                                .tint(.white)
+                        }
+
+                        Text(isMatching ? "Finding a match..." : "Find a match")
+                            .font(.system(size: 17, weight: .bold))
+                    }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 56)
+                    .background(
+                        canMatch
+                            ? HomeColor.purple
+                            : HomeColor.inactive.opacity(0.5),
+                        in: RoundedRectangle(cornerRadius: 16)
+                    )
                 }
+                .disabled(!canMatch)
+                .padding(.horizontal, 20)
+                .padding(.top, 12)
+                .padding(.bottom, 8)
+                .background(HomeColor.background)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(HomeColor.background.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: PairingRoute.self) { route in
                 switch route {
                 case .waiting(let matchingStartedAt):
@@ -210,25 +204,195 @@ struct PairingSetupView: View {
                     ) { session in
                         routeFromWaiting(session)
                     }
+
                 case .invitation(let session):
                     MatchFoundView(session: session) { updatedSession in
                         handleInvitationUpdate(updatedSession)
                     }
+
                 case .active(let session):
-                    LiveSessionView(session: session)
+                    LiveSessionView(session: session) {
+                        // Finished reviewing analysis: close the flow back to Home,
+                        // the same path a completed session already takes.
+                        router.path.removeAll()
+                        dismiss()
+                    }
                 }
             }
         }
-        .alert("Couldn't find a match", isPresented: Binding(
-            get: { matchingError != nil },
-            set: { if !$0 { matchingError = nil } }
-        )) {
-            Button("OK", role: .cancel) { matchingError = nil }
+        .alert(
+            "Couldn't find a match",
+            isPresented: Binding(
+                get: { matchingError != nil },
+                set: { if !$0 { matchingError = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) {
+                matchingError = nil
+            }
         } message: {
             Text(matchingError ?? "Please try again.")
         }
     }
+
+    // MARK: - Subviews
+
+    private func sectionLabel(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 16, weight: .bold))
+            .foregroundStyle(HomeColor.text)
+    }
     
+    
+    private func partnerCard(_ partner: String) -> some View {
+        let isSelected = practicePartner == partner
+        let isLive = partner == "Live person"
+
+        let icon = isLive ? "person.2.fill" : "sparkles"
+        let title = isLive ? "Live Person" : "AI Partner"
+        let description = isLive
+            ? "Practice with real people and build conversational skills."
+            : "Practice anytime with your personal AI conversation partner."
+
+        let accentColor = isLive ? HomeColor.olive : HomeColor.purple
+
+        return Button {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                practicePartner = partner
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 12) {
+
+                // Icon and selected indicator
+                HStack {
+                    Image(systemName: icon)
+                        .font(.system(size: 23, weight: .semibold))
+                        .foregroundStyle(isSelected ? .white : accentColor)
+                        .frame(width: 48, height: 48)
+                        .background(
+                            isSelected
+                                ? Color.white.opacity(0.2)
+                                : accentColor.opacity(0.12),
+                            in: RoundedRectangle(cornerRadius: 14)
+                        )
+
+                    Spacer()
+
+                    if isSelected {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 21))
+                            .foregroundStyle(.white)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(title)
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(isSelected ? .white : HomeColor.text)
+
+                    Text(description)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(
+                            isSelected
+                                ? Color.white.opacity(0.9)
+                                : HomeColor.text.opacity(0.65)
+                        )
+                        .fixedSize(horizontal: false, vertical: true)
+                        .multilineTextAlignment(.leading)
+                }
+
+                Spacer(minLength: 0)
+            }
+            .padding(15)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: 175)
+            .background(
+                RoundedRectangle(cornerRadius: 18)
+                    .fill(isSelected ? accentColor : Color.white)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 18)
+                    .stroke(
+                        isSelected ? accentColor : HomeColor.lavender.opacity(0.7),
+                        lineWidth: isSelected ? 2 : 1
+                    )
+            )
+            .shadow(
+                color: isSelected ? accentColor.opacity(0.15) : .clear,
+                radius: 8,
+                y: 4
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 18))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+
+
+    private func fieldLabel(_ text: String, isPlaceholder: Bool) -> some View {
+        HStack(spacing: 8) {
+            Text(text)
+                .font(.system(size: 14))
+                .foregroundStyle(isPlaceholder ? HomeColor.inactive : HomeColor.text)
+                .multilineTextAlignment(.leading)
+//            Spacer(minLength: 8)
+            Image(systemName: "chevron.down")
+                .font(.caption.bold())
+                .foregroundStyle(HomeColor.text)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.white, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(HomeColor.lavender))
+    }
+
+    // MARK: - Matching
+
+    private func findMatch() {
+        Task { @MainActor in
+            isMatching = true
+            defer { isMatching = false }
+            do {
+                let selectedMode: Session.Mode
+                switch practiceType {
+                case "Interview Practice": selectedMode = .interview
+                case "Debate":             selectedMode = .debate
+                case "Public Speaking":    selectedMode = .speech
+                default:                   selectedMode = .interview
+                }
+
+                waitingMode = selectedMode
+
+                if practicePartner == "AI partner" {
+                    let session = try await createAISession(
+                        userId: auth.currentUser?.id ?? "",
+                        mode: selectedMode,
+                        topic: selectedMode == .debate ? selectedDebateTopic : nil
+                    )
+                    routeToSession(session)
+                } else {
+                    let matchingStartedAt = Date()
+                    let session = try await requestRandomMatch(
+                        userId: auth.currentUser?.id ?? "",
+                        mode: selectedMode,
+                        topic: selectedMode == .debate ? selectedDebateTopic : nil
+                    )
+
+                    if let session {
+                        routeToSession(session)
+                    } else {
+                        router.path.append(.waiting(matchingStartedAt))
+                    }
+                }
+            } catch {
+                print("Matching failed: \(error)")
+                matchingError = error.localizedDescription
+            }
+        }
+    }
+
     private func routeToSession(_ session: Session) {
         switch session.status {
         case .pending:
@@ -240,10 +404,8 @@ struct PairingSetupView: View {
             dismiss()
         }
     }
-    
-    private func routeFromWaiting(_ session: Session) {
-        print("routeFromWaiting", session.id, session.status)
 
+    private func routeFromWaiting(_ session: Session) {
         var path = router.path
         if case .waiting = path.last { path.removeLast() }
 
@@ -255,7 +417,7 @@ struct PairingSetupView: View {
         }
         router.path = path          // one mutation
     }
-    
+
     private func handleInvitationUpdate(_ session: Session) {
         switch session.status {
         case .pending: break
@@ -271,49 +433,47 @@ struct PairingSetupView: View {
         }
     }
 }
-    
-    private enum PairingRoute: Hashable {
-        case waiting(Date)
-        case invitation(Session)
-        case active(Session)
-        
-        static func == (lhs: PairingRoute, rhs: PairingRoute) -> Bool {
-            switch (lhs, rhs) {
-            case let (.waiting(lhsDate), .waiting(rhsDate)):
-                return lhsDate == rhsDate
-            case let (.invitation(lhsSession), .invitation(rhsSession)):
-                return lhsSession.id == rhsSession.id
-            case let (.active(lhsSession), .active(rhsSession)):
-                return lhsSession.id == rhsSession.id
-            default:
-                return false
-            }
-        }
-        
-        func hash(into hasher: inout Hasher) {
-            switch self {
-            case .waiting(let date):
-                hasher.combine(0)
-                hasher.combine(date)
-            case .invitation(let session):
-                hasher.combine(1)
-                hasher.combine(session.id)
-            case .active(let session):
-                hasher.combine(2)
-                hasher.combine(session.id)
-            }
+
+private enum PairingRoute: Hashable {
+    case waiting(Date)
+    case invitation(Session)
+    case active(Session)
+
+    static func == (lhs: PairingRoute, rhs: PairingRoute) -> Bool {
+        switch (lhs, rhs) {
+        case let (.waiting(lhsDate), .waiting(rhsDate)):
+            return lhsDate == rhsDate
+        case let (.invitation(lhsSession), .invitation(rhsSession)):
+            return lhsSession.id == rhsSession.id
+        case let (.active(lhsSession), .active(rhsSession)):
+            return lhsSession.id == rhsSession.id
+        default:
+            return false
         }
     }
 
-    
-    @MainActor
-    @Observable
-    private final class PairingNavigationRouter {
-        var path: [PairingRoute] = []
+    func hash(into hasher: inout Hasher) {
+        switch self {
+        case .waiting(let date):
+            hasher.combine(0)
+            hasher.combine(date)
+        case .invitation(let session):
+            hasher.combine(1)
+            hasher.combine(session.id)
+        case .active(let session):
+            hasher.combine(2)
+            hasher.combine(session.id)
+        }
     }
+}
 
-
+@MainActor
+@Observable
+private final class PairingNavigationRouter {
+    var path: [PairingRoute] = []
+}
 
 #Preview {
     PairingSetupView()
+        .environment(AuthManager())
 }
