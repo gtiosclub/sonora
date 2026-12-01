@@ -36,6 +36,10 @@ struct Session: Identifiable, Codable, Equatable {
     var videos: [String: String]?
     var transcript: String? // transcript of the video
     
+    var roles: [String: String]?
+    var turnIndex: Int?
+    var turnStartedAt: Date?
+
     /// The skill scores for one participant. Debates store a per-user map
     /// (`userScores`); solo sessions use the single `sessionSkillScore`. Falls back to
     /// the single field so existing solo reads keep working unchanged.
@@ -43,7 +47,6 @@ struct Session: Identifiable, Codable, Equatable {
         if let userID, let perUser = userScores?[userID] { return perUser }
         return sessionSkillScore
     }
-
     enum Mode: String, Codable {
         case interview, debate, speech
 
