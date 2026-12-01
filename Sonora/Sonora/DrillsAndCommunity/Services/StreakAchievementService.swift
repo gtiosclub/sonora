@@ -34,8 +34,8 @@ enum StreakAchievementService {
         return StreakBadge(
             id: "streak-\(tier)",
             name: "\(tier)-day streak",
-            emoji: "🔥",
-            artworkName: "🔥",
+            emoji: AchievementCatalog.streakEmoji(days: tier),
+            artworkName: "",
             target: tier
         )
     }

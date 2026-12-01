@@ -397,20 +397,15 @@ struct SkillProgressRow: View {
 
 // MARK: - Badge View
 struct BadgeView: View {
-    let emoji: String
-    let name: String
+    let badge: AchievementDefinition
     let earned: Bool
 
     var body: some View {
         VStack(spacing: 4) {
-            Text(emoji)
-                .font(.system(size: 30))
-                .frame(width: 56, height: 56)
-                .background(Circle().fill(Color(.secondarySystemBackground)))
-                .saturation(earned ? 1 : 0)
-                .opacity(earned ? 1 : 0.35)
-            Text(name)
+            BadgeMedallion(badge: badge, earned: earned, size: 60)
+            Text(badge.name)
                 .font(.caption2)
+                .foregroundStyle(earned ? ProfilePalette.primaryText : ProfilePalette.secondaryText)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
         }
