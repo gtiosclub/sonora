@@ -9,6 +9,7 @@ import SwiftUI
 
 struct DrillDetailView: View {
     @Environment(AuthManager.self) private var auth
+    @Environment(\.dismiss) private var dismiss
 
     /// The past session the drill came from. nil for a starter drill.
     let session: Session?
@@ -17,6 +18,9 @@ struct DrillDetailView: View {
     /// Solo drills "Get a different drill" cycles through when there's no session
     /// (the mode's starter drills, or a skill's drills in the library).
     private let alternatives: [StarterDrill]
+    /// "Back to library" on the feedback screen. nil = go back to the screen that
+    /// opened this drill.
+    private let onBackToLibrary: (() -> Void)?
 
     // The drill on screen. "Get a different drill" replaces these.
     @State private var drill: any DrillKind
@@ -28,10 +32,20 @@ struct DrillDetailView: View {
     /// rawValues of every drill shown on this screen, so a new one is never a repeat.
     @State private var shownDrills: Set<String>
     @State private var isFindingAnother = false
-    /// Completing the drill (saving it + awarding XP/streak).
-    @State private var isCompleting = false
+    /// The drill being recorded; shows the recording screen. Captured when the
+    /// recorder opens, so a drill that finishes loading later can't replace it.
+    /// The drill is only completed from there, after a real response was recorded
+    /// and analyzed.
+    @State private var recorderRequest: DrillRecordingRequest?
+    /// "Retry" on the feedback screen: open the recorder again once back here.
+    @State private var retryPending = false
+    /// The finished drill's feedback, held until the recording screen has closed.
+    @State private var pendingFeedback: DrillFeedback?
     /// Set when a drill is finished; pushes the feedback screen.
     @State private var feedback: DrillFeedback?
+    /// Badge just earned (shown between recording and feedback).
+    @State private var unlockedBadge: AchievementDefinition?
+    @State private var unlockedBadgeXP: Int = 0
 
     init(
         session: Session? = nil,
@@ -40,9 +54,11 @@ struct DrillDetailView: View {
         alternatives: [StarterDrill]? = nil,
         responseMode: DrillResponseMode,
         drill: any DrillKind,
-        drillText: String
+        drillText: String,
+        onBackToLibrary: (() -> Void)? = nil
     ) {
         self.session = session
+        self.onBackToLibrary = onBackToLibrary
         _starterMode = State(initialValue: starterMode)
         self.alternatives = alternatives ?? starterMode?.starterDrills ?? []
         _responseMode = State(initialValue: responseMode)
@@ -103,23 +119,17 @@ struct DrillDetailView: View {
                             .foregroundStyle(SonoraColor.textSecondary)
                     }
 
-                    // Placeholder: drill recording/scoring isn't built yet, so this
-                    // finishes the drill (saves it, awards XP/streak) and shows the
-                    // feedback screen. Swap for the real recording flow when it lands.
+                    // Opens the recorder. The drill is saved (XP, streak) only after
+                    // the response is recorded and analyzed there.
+                    // Not while another drill is loading: the recording would be saved
+                    // under whichever drill arrived.
                     Button {
-                        Task { await finishDrill() }
+                        recorderRequest = recordingRequest
                     } label: {
-                        if isCompleting {
-                            HStack(spacing: 8) {
-                                ProgressView().tint(.white)
-                                Text("Saving your drill…")
-                            }
-                        } else {
-                            Label("Start recording", systemImage: "record.circle")
-                        }
+                        Label("Start recording", systemImage: "record.circle")
                     }
                     .buttonStyle(DrillPrimaryButtonStyle())
-                    .disabled(isCompleting)
+                    .disabled(isFindingAnother)
 
                     Button {
                         Task { await getDifferentDrill() }
@@ -144,37 +154,80 @@ struct DrillDetailView: View {
         }
         .background(HomeColor.background.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
+        .fullScreenCover(item: $recorderRequest, onDismiss: {
+            // Badge popup takes priority; feedback waits until it dismisses.
+            if unlockedBadge != nil { return }
+            if let pendingFeedback {
+                feedback = pendingFeedback
+                self.pendingFeedback = nil
+            }
+        }) { request in
+            DrillRecordingView(request: request) { outcome in
+                let initial = auth.currentUser?.username.first.map { String($0).uppercased() }
+                pendingFeedback = .make(from: outcome, userInitial: initial)
+                if let badge = outcome.newBadges.first {
+                    unlockedBadge = badge
+                    unlockedBadgeXP = outcome.xp
+                }
+                Task { await auth.refreshCurrentUser() }
+            }
+        }
         .navigationDestination(item: $feedback) { feedback in
             DrillFeedbackView(
                 feedback: feedback,
                 // "Next recommended drill" lands them on a fresh drill back on this screen.
-                onNextDrill: { Task { await getDifferentDrill() } }
-                // Retry / Back to library just pop back to this drill for now.
+                onNextDrill: { Task { await getDifferentDrill() } },
+                // Same drill again: the recorder reopens once this screen is back.
+                onRetry: { retryPending = true },
+                // Leave the drill too, not just its feedback.
+                onBackToLibrary: { (onBackToLibrary ?? { dismiss() })() }
             )
+        }
+        .onAppear {
+            guard retryPending else { return }
+            retryPending = false
+            Task {
+                try? await Task.sleep(for: .milliseconds(450))
+                recorderRequest = recordingRequest
+            }
+        }
+        .overlay {
+            if let badge = unlockedBadge {
+                BadgeUnlockedView(
+                    badge: badge,
+                    xpEarned: unlockedBadgeXP,
+                    onViewBadge: {
+                        dismissBadgeAndShowFeedback()
+                    },
+                    onKeepGoing: {
+                        dismissBadgeAndShowFeedback()
+                    }
+                )
+                .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                .zIndex(1)
+            }
+        }
+        .animation(.easeOut(duration: 0.3), value: unlockedBadge == nil)
+    }
+
+    private func dismissBadgeAndShowFeedback() {
+        unlockedBadge = nil
+        if let pendingFeedback {
+            feedback = pendingFeedback
+            self.pendingFeedback = nil
         }
     }
 
-    /// Finishes the drill on screen: saves it, awards XP and advances the streak,
-    /// then shows the feedback screen. Delivery isn't scored yet, so `improvement`
-    /// stays 0 and the feedback screen shows its "not scored yet" state.
-    private func finishDrill() async {
-        guard let userId = auth.userID else { return }
-        isCompleting = true
-        defer { isCompleting = false }
-        do {
-            let outcome = try await DrillCompletionService.complete(
-                userId: userId,
-                mode: session?.mode ?? starterMode ?? .interview,
-                kind: drill,
-                prompt: session?.displayPrompt ?? prompt ?? "",
-                coachNote: drillText,
-                sourceSession: session
-            )
-            let initial = auth.currentUser?.username.first.map { String($0).uppercased() }
-            feedback = .make(from: outcome, userInitial: initial)
-        } catch {
-            print("Drill completion failed: \(error.localizedDescription)")
-        }
+    /// The drill on screen, for the recorder.
+    private var recordingRequest: DrillRecordingRequest {
+        DrillRecordingRequest(
+            mode: session?.mode ?? starterMode ?? .interview,
+            kind: drill,
+            prompt: session?.displayPrompt ?? prompt ?? "",
+            coachNote: drillText,
+            sourceSession: session,
+            responseMode: responseMode
+        )
     }
 
     private func getDifferentDrill() async {

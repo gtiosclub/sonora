@@ -24,6 +24,8 @@ extension FriendshipService: FriendshipServicing {
         let profile = UserProfile(firestoreData: data, id: userId)
         let streak = data["streak"] as? Int ?? 0
         let progress = try? await UserProgressService.fetch(for: userId)
+        // Same count as their Past sessions; UserProgress only counts analyzed sessions.
+        let sessionCount = try? await SessionHistoryService.completedSessionCount(userID: userId)
         let level = XPService.level(for: progress?.lifetimeXP ?? 0)
         // Best-effort: security rules may not let you read other people's friendships.
         let friendCount = try? await acceptedFriendshipCount(for: userId)
@@ -34,7 +36,7 @@ extension FriendshipService: FriendshipServicing {
             pronouns: profile.pronouns,
             initials: profile.initials,
             drills: "\(progress?.completedDrills ?? 0)",
-            sessions: "\(progress?.completedSessions ?? 0)",
+            sessions: "\(sessionCount ?? progress?.completedSessions ?? 0)",
             friends: friendCount.map { "\($0)" } ?? "–",
             level: "T\(level.tier) L\(level.level)",
             xpProgress: "\(level.xpIntoLevel)/\(level.xpForLevel)",
@@ -47,37 +49,36 @@ extension FriendshipService: FriendshipServicing {
 
     func status(with userId: String) async throws -> FriendRelationship {
         guard let uid = Auth.auth().currentUser?.uid else { throw FriendshipError.notSignedIn }
-        let snapshot = try await Firestore.firestore().collection("friendships")
-            .document(Self.pairId(uid, userId))
-            .getDocument()
-        guard snapshot.exists,
-              let friendship = try? snapshot.data(as: CommunityFriendship.self) else { return .none }
+        let documents = try await pairDocuments(with: userId)
 
-        switch friendship.status {
-        case .accepted: return .friends
-        case .pending: return friendship.requesterId == uid ? .requestSent : .requestReceived
-        case .blocked: return .none
-        }
+        if documents.contains(where: { Self.status(of: $0) == .accepted }) { return .friends }
+        // An incoming request wins over a crossed outgoing one: accepting it settles both.
+        if documents.contains(where: { Self.isPending($0, from: userId, to: uid) }) { return .requestReceived }
+        if documents.contains(where: { Self.isPending($0, from: uid, to: userId) }) { return .requestSent }
+        return .none
     }
 
     // MARK: Actions
-    // sendRequest(to:) is FriendshipService's own method. The rest act on the pair's
-    // friendship document; the security rules check who may do what.
+    // sendRequest(to:) and acceptRequest(fromUser:) are FriendshipService's own methods.
+    // The rest delete the matching documents between the pair; the security rules check
+    // who may do what.
 
     func cancelRequest(to userId: String) async throws {
-        try await delete(friendshipId: pairId(with: userId))
+        guard let uid = Auth.auth().currentUser?.uid else { throw FriendshipError.notSignedIn }
+        try await deleteDocuments(with: userId) { Self.isPending($0, from: uid, to: userId) }
     }
 
     func acceptRequest(from userId: String) async throws {
-        try await acceptRequest(friendshipId: pairId(with: userId))
+        try await acceptRequest(fromUser: userId)
     }
 
     func declineRequest(from userId: String) async throws {
-        try await delete(friendshipId: pairId(with: userId))
+        guard let uid = Auth.auth().currentUser?.uid else { throw FriendshipError.notSignedIn }
+        try await deleteDocuments(with: userId) { Self.isPending($0, from: userId, to: uid) }
     }
 
     func removeFriend(_ userId: String) async throws {
-        try await delete(friendshipId: pairId(with: userId))
+        try await deleteDocuments(with: userId) { Self.status(of: $0) == .accepted }
     }
 
     // MARK: Lists
@@ -85,24 +86,39 @@ extension FriendshipService: FriendshipServicing {
     func friends() async throws -> [FriendSummary] {
         guard let uid = Auth.auth().currentUser?.uid else { throw FriendshipError.notSignedIn }
         let ids = try await fetchFriends().compactMap { $0.otherUserId(for: uid) }
-        return await summaries(for: ids)
+        return await summaries(for: Self.unique(ids))
     }
 
     func incomingRequests() async throws -> [FriendSummary] {
         let requests = try await fetchIncomingRequests()
-        return await summaries(for: requests.map(\.requesterId))
+        return await summaries(for: Self.unique(requests.map(\.requesterId)))
     }
 
+    /// People you've asked who haven't asked you back. A crossed request (they asked you
+    /// too) shows only under Incoming, where accepting it clears both.
     func outgoingRequests() async throws -> [FriendSummary] {
-        let requests = try await fetchOutgoingRequests()
-        return await summaries(for: requests.map(\.receiverId))
+        async let outgoing = fetchOutgoingRequests()
+        async let incoming = fetchIncomingRequests()
+        let askedMe = Set(try await incoming.map(\.requesterId))
+        let ids = try await outgoing.map(\.receiverId).filter { !askedMe.contains($0) }
+        return await summaries(for: Self.unique(ids))
     }
 
     // MARK: Helpers
 
-    private func pairId(with userId: String) throws -> String {
-        guard let uid = Auth.auth().currentUser?.uid else { throw FriendshipError.notSignedIn }
-        return Self.pairId(uid, userId)
+    /// Deletes the friendship documents with `userId` that match, in one write.
+    private func deleteDocuments(with userId: String,
+                                 where matches: (DocumentSnapshot) -> Bool) async throws {
+        let matching = try await pairDocuments(with: userId).filter(matches)
+        guard !matching.isEmpty else { return }
+        let batch = Firestore.firestore().batch()
+        matching.forEach { batch.deleteDocument($0.reference) }
+        try await batch.commit()
+    }
+
+    private static func unique(_ ids: [String]) -> [String] {
+        var seen = Set<String>()
+        return ids.filter { seen.insert($0).inserted }
     }
 
     /// Names for a list of users, from their Users documents. Users who can't be

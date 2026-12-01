@@ -34,4 +34,21 @@ enum AchievementCatalog {
         }
         return list
     }()
+
+    private static let streakEmojis = ["🔥", "⚡️", "🌟", "💪", "🏔️", "🌋"]
+
+    /// Streak badges, one per 5-day tier (StreakAchievementService's tiers). Lists
+    /// 5 to 30 days, and past that up to the tier after `heldTier`, so the next goal
+    /// is always on show.
+    static func streakBadges(heldTier: Int) -> [AchievementDefinition] {
+        let size = StreakAchievementService.streakTierSize
+        let top = max(30, heldTier + size)
+        return stride(from: size, through: top, by: size).enumerated().map { index, days in
+            AchievementDefinition(
+                id: "streak-\(days)", name: "\(days)-Day Streak",
+                description: "Drill \(days) days in a row",
+                emoji: streakEmojis[min(index, streakEmojis.count - 1)], artworkName: "",
+                category: .streak, target: days)
+        }
+    }
 }

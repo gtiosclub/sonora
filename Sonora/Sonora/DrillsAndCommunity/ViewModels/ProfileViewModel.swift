@@ -57,13 +57,28 @@ final class ProfileViewModel: ObservableObject {
     var handle: String { "@\(profile.username)" }
     var initials: String { profile.initials }
     
-    var allBadges: [AchievementDefinition] { AchievementCatalog.all }
-    func isEarned(_ badge: AchievementDefinition) -> Bool { earnedIDs.contains(badge.id) }
+    /// Highest streak badge tier held (5, 10, 15...), 0 for none.
+    @Published private(set) var streakTier = 0
 
-    var sessionsText: String { "\(profile.totalSessions)" }
+    var allBadges: [AchievementDefinition] {
+        AchievementCatalog.all + AchievementCatalog.streakBadges(heldTier: streakTier)
+    }
+    /// Streak badges count as earned up to the tier the current streak reached
+    /// (one is held at a time, and it goes when the streak breaks).
+    func isEarned(_ badge: AchievementDefinition) -> Bool {
+        badge.category == .streak ? badge.target <= streakTier : earnedIDs.contains(badge.id)
+    }
 
-    var levelText: String { "T\(xpLevel.tier) L\(xpLevel.level)" }
-    var xpProgressText: String { "\(xpLevel.xpIntoLevel)/\(xpLevel.xpForLevel)" }
+    /// Completed sessions, counted from the same list Past sessions shows.
+    /// Falls back to the stored profile total until it loads.
+    @Published private(set) var completedSessions: Int?
+    /// Completed drills from UserProgress (what drill completion updates).
+    @Published private(set) var completedDrills: Int?
+
+    var sessionsText: String { "\(completedSessions ?? profile.totalSessions)" }
+
+    var levelText: String { "\((xpLevel.tier - 1) * 10 + xpLevel.level)" }
+    var xpProgressText: String { "\(totalXP)" }
 
     var streakText: String { "\(streak) day\(streak == 1 ? "" : "s")" }
 
@@ -74,7 +89,7 @@ final class ProfileViewModel: ObservableObject {
     // New in v2 design (requires UserProfile.pronouns and UserProfile.totalDrills)
     var pronouns: String { profile.pronouns }
     var bio: String { profile.bio }
-    var drillsText: String { "\(profile.totalDrills)" }
+    var drillsText: String { "\(completedDrills ?? profile.totalDrills)" }
 
     // MARK: - Recency-weighted skill averages
     // Linear weight: session at index i gets weight (i+1), so the most recent
@@ -114,11 +129,53 @@ final class ProfileViewModel: ObservableObject {
             errorMessage = "Couldn't load your profile."
         }
 
+        if let progress = try? await UserProgressService.fetch(for: profile.id) {
+            totalXP = progress.lifetimeXP
+        } else {
+            totalXP = (try? await XPService.fetchXP(for: profile.id)) ?? 0
+        }
+        xpLevel = XPService.level(for: totalXP)
+
+        // Re-read the streak too: it's passed in once, so a drill done since then
+        // wouldn't show otherwise.
+        if let latest = try? await UserService.getStreak(userID: profile.id) {
+            streak = latest
+        }
+
+        // Streak badge: bring it in line with the streak (catches up a missed sync),
+        // then read the one held.
+        do {
+            try await StreakAchievementService.syncStreakAchievement(userId: profile.id, streak: streak)
+        } catch {
+            print("Streak badge sync failed: \(error.localizedDescription)")
+        }
+        do {
+            let held = try await StreakAchievementService.fetchStreakAchievement(userId: profile.id)
+            streakTier = held.flatMap(StreakAchievementService.streakAchievement(for:))?.target ?? 0
+        } catch {
+            // Couldn't read it: go by the streak itself.
+            streakTier = StreakAchievementService.streakAchievement(for: streak)?.target ?? 0
+        }
+
+        // The same totals the badges are measured against, so a count shown here
+        // always matches the badges earned (sessions = what Past sessions lists).
+        let totals = try? await AchievementService.totals(userId: profile.id)
+        if let totals {
+            completedSessions = totals.sessions
+            completedDrills = totals.drills
+        }
+
+        // Catch up on badges for milestones already reached (e.g. before badges
+        // existed, or when the check after a session or drill failed).
+        if let totals {
+            do {
+                try await AchievementService.evaluate(userId: profile.id, totals: totals)
+            } catch {
+                print("Badge check failed: \(error.localizedDescription)")
+            }
+        }
         let earned = (try? await AchievementService.fetchEarned(userId: profile.id)) ?? []
         earnedIDs = Set(earned.map(\.achievementId))
-
-        totalXP = (try? await XPService.fetchXP(for: profile.id)) ?? 0
-        xpLevel = XPService.level(for: totalXP)
 
         if let scores = try? await SessionScoreHistoryStore().history(forUserID: profile.id),
            !scores.isEmpty {
@@ -133,6 +190,50 @@ final class ProfileViewModel: ObservableObject {
     func addMasteredTopicTapped() { onAddMasteredTopic() }
     func addChallengingTopicTapped() { onAddChallengingTopic() }
     func addModeTapped() { onAddMode() }
+
+    // MARK: - Topics
+
+    enum TopicList { case mastered, challenging }
+
+    /// Adds a topic (ignored if it's empty or already listed, ignoring case) and saves.
+    func addTopic(_ topic: String, to list: TopicList) async {
+        let topic = topic.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !topic.isEmpty else { return }
+        var updated = profile
+        switch list {
+        case .mastered:
+            guard !updated.masteredTopics.contains(where: { $0.caseInsensitiveCompare(topic) == .orderedSame })
+            else { return }
+            updated.masteredTopics.append(topic)
+        case .challenging:
+            guard !updated.challengingTopics.contains(where: { $0.caseInsensitiveCompare(topic) == .orderedSame })
+            else { return }
+            updated.challengingTopics.append(topic)
+        }
+        await saveTopics(updated)
+    }
+
+    func removeTopic(_ topic: String, from list: TopicList) async {
+        var updated = profile
+        switch list {
+        case .mastered: updated.masteredTopics.removeAll { $0 == topic }
+        case .challenging: updated.challengingTopics.removeAll { $0 == topic }
+        }
+        await saveTopics(updated)
+    }
+
+    /// Shows the change straight away, then saves; undone if saving fails.
+    private func saveTopics(_ updated: UserProfile) async {
+        let previous = profile
+        profile = updated
+        do {
+            try await repository.saveProfile(updated)
+            errorMessage = nil
+        } catch {
+            profile = previous
+            errorMessage = "Couldn't save your topics. Try again."
+        }
+    }
 
     // MARK: - Child ViewModels
     func makeEditViewModel() -> EditProfileViewModel {

@@ -22,17 +22,41 @@ struct Session: Identifiable, Codable, Equatable {
     var durationSeconds: Double?
     var topic: Topics?
     var sessionSkillScore: SessionSkillScore?
+    /// Per-participant scores, keyed by userID. Used by debates (two people, two
+    /// scores); solo sessions leave this nil and use `sessionSkillScore`.
+    var userScores: [String: SessionSkillScore]? = nil
     var summary: String?
     var prompt: String?
     var analysis: String?
     var scores: [Int]? //analysis subteams scores
     
     var video: String?               // merged file with both partner's video / audio
-    var videos: [String: String]? // each user's video, keyed by userID (storage path)
+    /// Each participant's own clip: userID -> storage path. RecordingFinisher writes
+    /// these as `videos.{uid}`, which Firestore stores as a map, not an array.
+    var videos: [String: String]?
     var transcript: String? // transcript of the video
     
+    var roles: [String: String]?
+    var turnIndex: Int?
+    var turnStartedAt: Date?
+
+    /// The skill scores for one participant. Debates store a per-user map
+    /// (`userScores`); solo sessions use the single `sessionSkillScore`. Falls back to
+    /// the single field so existing solo reads keep working unchanged.
+    func skillScore(for userID: String?) -> SessionSkillScore? {
+        if let userID, let perUser = userScores?[userID] { return perUser }
+        return sessionSkillScore
+    }
     enum Mode: String, Codable {
         case interview, debate, speech
+
+        var speechType: SpeechType {
+            switch self {
+            case .interview: .interview
+            case .debate:    .debate
+            case .speech:    .presentation
+            }
+        }
     }
     
     enum Status: String, Codable {

@@ -19,6 +19,11 @@ struct ProfileView: View {
     @State private var pendingRequests = 0
     @State private var profilePhoto: UIImage?
     @State private var sharingBadge: AchievementDefinition?
+    @State private var showDrillHistory = false
+    @State private var showSessionHistory = false
+    /// Which topic list the "Add topic" prompt adds to (nil = prompt closed).
+    @State private var addingTopicTo: ProfileViewModel.TopicList?
+    @State private var newTopic = ""
 
     init(viewModel: ProfileViewModel, friendshipService: FriendshipServicing,
          postService: (any PostServicing)? = nil) {
@@ -52,8 +57,16 @@ struct ProfileView: View {
                     data: displayData,
                     photo: profilePhoto,
                     onFriendsTapped: { showFriends = true },
-                    onAddMastered: { viewModel.addMasteredTopicTapped() },
-                    onAddChallenging: { viewModel.addChallengingTopicTapped() },
+                    onAddMastered: { startAddingTopic(to: .mastered) },
+                    onAddChallenging: { startAddingTopic(to: .challenging) },
+                    onRemoveMastered: { topic in
+                        Task { await viewModel.removeTopic(topic, from: .mastered) }
+                    },
+                    onRemoveChallenging: { topic in
+                        Task { await viewModel.removeTopic(topic, from: .challenging) }
+                    },
+                    onDrillsTapped: { showDrillHistory = true },
+                    onSessionsTapped: { showSessionHistory = true },
                     onViewProgress: { viewModel.viewProgressTapped() }
                 ) { }
 
@@ -116,10 +129,15 @@ struct ProfileView: View {
                             .font(.caption)
                             .foregroundStyle(ProfilePalette.secondaryText)
                     }
-                    ForEach([AchievementDefinition.Category.drills, .sessions], id: \.self) { category in
-                        Text(category == .drills ? "Drill badges" : "Session badges")
+                    ForEach([AchievementDefinition.Category.drills, .sessions, .streak], id: \.self) { category in
+                        Text(badgeHeading(category))
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(ProfilePalette.secondaryText)
+                        if category == .streak {
+                            Text("Kept while your daily drill streak lasts.")
+                                .font(.caption)
+                                .foregroundStyle(ProfilePalette.secondaryText)
+                        }
 
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 72))], spacing: 12) {
                             ForEach(viewModel.allBadges.filter { $0.category == category }) { badge in
@@ -157,6 +175,25 @@ struct ProfileView: View {
         .navigationDestination(isPresented: $viewModel.showProgress) {
             SpeakingProgressView(viewModel: viewModel.makeProgressViewModel(),
                                  initials: viewModel.initials)
+        }
+        .navigationDestination(isPresented: $showDrillHistory) { DrillHistoryView() }
+        .navigationDestination(isPresented: $showSessionHistory) { SessionHistoryView() }
+        .alert(
+            addingTopicTo == .challenging ? "Add a challenging topic" : "Add a mastered topic",
+            isPresented: Binding(
+                get: { addingTopicTo != nil },
+                set: { if !$0 { addingTopicTo = nil } }
+            )
+        ) {
+            TextField("Topic", text: $newTopic)
+            Button("Cancel", role: .cancel) { addingTopicTo = nil }
+            Button("Add") {
+                if let list = addingTopicTo {
+                    let topic = newTopic
+                    Task { await viewModel.addTopic(topic, to: list) }
+                }
+                addingTopicTo = nil
+            }
         }
         // new destinations
         .navigationDestination(isPresented: $showSettings) {
@@ -203,7 +240,7 @@ struct ProfileView: View {
     private var displayData: ProfileDisplayData {
         ProfileDisplayData(
             displayName: viewModel.displayName,
-            pronouns: viewModel.pronouns,
+            pronouns: "",
             initials: viewModel.initials,
             drills: viewModel.drillsText,
             sessions: viewModel.sessionsText,
@@ -215,6 +252,11 @@ struct ProfileView: View {
             mastered: viewModel.masteredTopics,
             challenging: viewModel.challengingTopics
         )
+    }
+
+    private func startAddingTopic(to list: ProfileViewModel.TopicList) {
+        newTopic = ""
+        addingTopicTo = list
     }
 
     private func refreshCounts() {
@@ -259,5 +301,14 @@ struct ProfileView: View {
     NavigationStack {
         ProfileView(viewModel: ProfileViewModel(profile: exampleUserProfile, streak: 5),
                     friendshipService: MockFriendshipService())
+    }
+}
+
+private func badgeHeading(_ category: AchievementDefinition.Category) -> String {
+    switch category {
+    case .drills: "Drill badges"
+    case .sessions: "Session badges"
+    case .streak: "Streak badges"
+    case .weeklyWins: "Weekly wins"
     }
 }

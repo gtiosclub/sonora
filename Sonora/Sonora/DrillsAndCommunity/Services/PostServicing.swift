@@ -35,6 +35,9 @@ struct NewPost {
     var drillId: String? = nil
     var sessionId: String? = nil
     var badgeId: String? = nil
+    /// A drill recording to attach (see Drill.recordingPath).
+    var recordingPath: String? = nil
+    var recordingIsVideo: Bool? = nil
 }
 
 protocol PostServicing {
@@ -44,7 +47,8 @@ protocol PostServicing {
     /// Deletes one of the signed-in user's posts, with its comments.
     func deletePost(id: String) async throws
 
-    /// The signed-in user's posts and their friends' posts, newest first.
+    /// The signed-in user's posts, their friends' posts and anyone's posts shared
+    /// with everyone, newest first.
     func feed(limit: Int) async throws -> [Post]
     /// One user's posts, newest first. Friends see all of them; anyone else sees
     /// only the ones shared with everyone.
@@ -105,7 +109,9 @@ actor MockPostService: PostServicing {
                         cheers: [], commentCount: 0, date: Date(), visibility: newPost.visibility,
                         content: content, kind: newPost.kind, snapshot: newPost.snapshot,
                         associatedDrillId: newPost.drillId, associatedSessionId: newPost.sessionId,
-                        associatedBadgeID: newPost.badgeId)
+                        associatedBadgeID: newPost.badgeId,
+                        recordingPath: newPost.recordingPath,
+                        recordingIsVideo: newPost.recordingIsVideo)
         posts.append(post)
         return post
     }

@@ -62,7 +62,7 @@ struct MainTabView: View {
         Group {
             switch tab {
             case .home:
-                NavigationStack { HomeView() }
+                NavigationStack { HomeView(onOpenProfile: { tab = .profile }) }
             case .practice:
                 NavigationStack { QuickStartView() }
             case .community:
@@ -81,6 +81,7 @@ struct MainTabView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         // Lets any screen (e.g. someone's profile) show posts.
         .environment(\.postService, postService)
+        .environment(\.friendshipService, friendshipService)
     }
 
     private var initialProfile: UserProfile {

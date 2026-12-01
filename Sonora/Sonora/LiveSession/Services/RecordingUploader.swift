@@ -28,11 +28,49 @@ enum RecordingUploader {
             throw UploadError(status: status, body: String(data: data, encoding: .utf8) ?? "")
         }
     }
+
+    /// Downloads a recording saved by `upload` (a path like "{sessionID}/{uid}.mp4") to a
+    /// local file, for analysis and playback. Reuses an earlier download of the same path.
+    /// Tries the public URL first, then the keyed endpoint for a private bucket.
+    static func download(path: String) async throws -> URL {
+        let destination = FileManager.default.temporaryDirectory
+            .appendingPathComponent("recording-" + path.replacingOccurrences(of: "/", with: "-"))
+        if FileManager.default.fileExists(atPath: destination.path) { return destination }
+
+        let encodedPath = path
+            .split(separator: "/")
+            .map { $0.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? String($0) }
+            .joined(separator: "/")
+
+        var lastError: Error = UploadError(status: -1, body: "No recording at \(path)")
+        for kind in ["public", "authenticated"] {
+            var request = URLRequest(
+                url: URL(string: "\(baseURL)/storage/v1/object/\(kind)/\(bucket)/\(encodedPath)")!
+            )
+            request.setValue(key, forHTTPHeaderField: "apikey")
+            request.timeoutInterval = 120
+            do {
+                let (file, response) = try await URLSession.shared.download(for: request)
+                let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+                guard (200..<300).contains(status) else {
+                    lastError = UploadError(status: status, body: "Download failed")
+                    continue
+                }
+                try? FileManager.default.removeItem(at: destination)
+                try FileManager.default.moveItem(at: file, to: destination)
+                return destination
+            } catch {
+                lastError = error
+            }
+        }
+        throw lastError
+    }
 }
 
 enum RecordingFinisher {
     static func finish(files: RecordedFiles, sessionID: String,
-                       myID: String?, opponentID: String?) async {
+                       myID: String?, opponentID: String?,
+                       mode: Session.Mode) async {
         let merged = FileManager.default.temporaryDirectory
             .appendingPathComponent("\(sessionID)-merged.mp4")
         defer {
@@ -79,5 +117,19 @@ enum RecordingFinisher {
             try await Firestore.firestore().collection("Sessions")
                 .document(sessionID).updateData(updates)
         } catch { print("Firestore update failed:", error) }
+
+        // Run analysis on the user's local video before defer deletes it.
+        // AnalysisReportStore.save persists scores AND awards XP/achievements.
+        if let localVideo = files.local, let userId = myID {
+            do {
+                let result = try await SessionAnalyzer()
+                    .analyze(videoURL: localVideo, speechType: mode.speechType,
+                             sessionID: sessionID)
+                try await AnalysisReportStore()
+                    .save(result.report, sessionID: sessionID, userID: userId)
+            } catch {
+                print("Session analysis failed:", error)
+            }
+        }
     }
 }

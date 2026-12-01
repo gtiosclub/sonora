@@ -9,7 +9,7 @@ import SwiftUI
 
 /// Colors from the home page Figma
 enum HomeColor {
-    static let background = Color(hex: 0xFCF6E3)
+    static let background = Color.white
     static let purple = Color(hex: 0x4F4A7A)
     static let text = Color(hex: 0x1F1F24)
     static let olive = Color(hex: 0xA6B36A)
@@ -29,9 +29,12 @@ struct HomeView: View {
     /// Skips the first `onAppear` (the `.task` already loads then); reloads on later
     /// reappears, e.g. returning from a just-finished session.
     @State private var hasAppeared = false
-    /// Pushes the recent session's analysis feedback.
+    /// Pushes the tapped recent session's analysis feedback.
     @State private var selectedSession: Session? = nil
     @State private var showAllSessions = false
+    @State private var profilePhoto: UIImage?
+    /// Opens the Profile tab (set by MainTabView). Tapped from the avatar in the header.
+    var onOpenProfile: () -> Void = {}
 
     var body: some View {
         ScrollView {
@@ -59,7 +62,10 @@ struct HomeView: View {
         .background(HomeColor.background)
         .toolbar(.hidden, for: .navigationBar)
         .task(id: auth.userID) {
-            if let userId = auth.userID { await viewModel.load(userId: userId) }
+            if let userId = auth.userID {
+                profilePhoto = ProfilePhotoStore.load(for: userId)
+                await viewModel.load(userId: userId)
+            }
         }
         .onAppear {
             // Refresh when coming back to Home (the `.task` only re-runs when userID changes),
@@ -99,11 +105,26 @@ struct HomeView: View {
                     .foregroundStyle(HomeColor.purple)
             }
             Spacer()
-            Text(name.prefix(1).uppercased())
-                .font(.headline)
-                .foregroundStyle(HomeColor.olive)
+            Button(action: onOpenProfile) {
+                Group {
+                    if let profilePhoto {
+                        Image(uiImage: profilePhoto)
+                            .resizable()
+                            .scaledToFill()
+                    } else {
+                        Text(name.prefix(1).uppercased())
+                            .font(.headline)
+                            .foregroundStyle(HomeColor.olive)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(Color(hex: 0xE9F0DF))
+                    }
+                }
                 .frame(width: 46, height: 46)
-                .background(Color(hex: 0xE9F0DF), in: Circle())
+                .clipShape(Circle())
+                .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Your profile")
         }
     }
 
@@ -206,7 +227,7 @@ struct HomeView: View {
         .foregroundStyle(tint)
         .frame(maxWidth: .infinity, minHeight: 120)
         .background(fill, in: RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(HomeColor.border.opacity(0.5)))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(HomeColor.border))
     }
 
     @ViewBuilder
@@ -245,7 +266,8 @@ struct HomeView: View {
 
     private func recentSessionRow(_ session: Session) -> some View {
         HStack(spacing: 14) {
-            Tuxley(mood: TuxleyMood(score: session.averageScore ?? 70))
+            // Per-user score (from main) so a debate shows the viewer's own scores.
+            Tuxley(mood: TuxleyMood(score: session.averageScore(for: auth.userID) ?? 70))
                 .padding(6)
                 .frame(width: 44, height: 44)
                 .background(HomeColor.background, in: Circle())
@@ -253,7 +275,7 @@ struct HomeView: View {
                 Text("\(session.mode.homeTitle) · \(session.dayText)")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(HomeColor.purple)
-                Text(session.detailText)
+                Text(session.detailText(for: auth.userID))
                     .font(.caption)
                     .foregroundStyle(HomeColor.inactive)
             }
@@ -316,7 +338,25 @@ private extension View {
     }
 }
 
+private extension Session {
+    /// Average of the 4 skill scores (0-100) for a participant. Resolves per user so a
+    /// debate shows the viewer's own scores; nil when the session isn't scored for them.
+    func averageScore(for userID: String?) -> Int? {
+        guard let s = skillScore(for: userID) else { return nil }
+        return (s.content.score + s.engagement.score + s.clarity.score + s.confidence.score) / 4
+    }
 
+    /// "Tech · 12 min · 3/5"
+    func detailText(for userID: String?) -> String {
+        [
+            topic.map { "\($0)".capitalized },
+            durationSeconds.map { "\(max(1, Int($0) / 60)) min" },
+            averageScore(for: userID).map { "\(Int((Double($0) / 20).rounded()))/5" }
+        ]
+        .compactMap { $0 }
+        .joined(separator: " · ")
+    }
+}
 
 #Preview {
     NavigationStack {
@@ -324,4 +364,3 @@ private extension View {
     }
     .environment(AuthManager())
 }
-

@@ -14,7 +14,7 @@ enum ProfilePalette {
 
     static let lavender      = rgb(196, 195, 227)  // #C4C3E3  cards + highlights
     static let deepPlum      = rgb(80, 78, 118)    // #504E76  primary buttons, titles
-    static let softBeige     = rgb(253, 248, 226)  // #FDF8E2  backgrounds
+    static let softBeige     = Color.white           // backgrounds
     static let calmGreen     = rgb(163, 181, 101)  // #A3B565  streaks + progress
     static let lightApricot  = rgb(252, 221, 157)  // #FCDD9D  warm cards (verify in Figma)
     static let brightOrange  = rgb(241, 100, 46)   // #F1642E  calls to action

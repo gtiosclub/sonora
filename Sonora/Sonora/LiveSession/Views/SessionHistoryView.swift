@@ -5,12 +5,14 @@
 
 import SwiftUI
 
+/// Past sessions (opened from Profile): every completed session, newest first.
+/// Same look as Past drills. Tap one for its analysis.
 struct SessionHistoryView: View {
-    @Environment(AuthManager.self) private var auth
+    private enum LoadState { case loading, loaded, failed }
 
+    @Environment(AuthManager.self) private var auth
     @State private var sessions: [Session] = []
-    @State private var isLoading = true
-    @State private var errorMessage: String?
+    @State private var state: LoadState = .loading
     @State private var partnerNames: [String: String] = [:]
     @State private var selectedSession: Session?
 
@@ -19,12 +21,13 @@ struct SessionHistoryView: View {
             VStack(alignment: .leading, spacing: 16) {
                 DrillTopBar(title: "Past Sessions")
 
-                if isLoading {
+                switch state {
+                case .loading:
                     ProgressView()
                         .tint(HomeColor.purple)
                         .frame(maxWidth: .infinity)
                         .padding(.top, 40)
-                } else if let errorMessage {
+                case .failed:
                     HStack(spacing: 14) {
                         Tuxley(mood: .thinking)
                             .frame(width: 52, height: 60)
@@ -32,7 +35,7 @@ struct SessionHistoryView: View {
                             Text("Couldn't load your sessions.")
                                 .font(.subheadline)
                                 .foregroundStyle(HomeColor.inactive)
-                            Button("Try again") { Task { await loadSessions() } }
+                            Button("Try again") { Task { await load() } }
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(HomeColor.purple)
                         }
@@ -41,7 +44,7 @@ struct SessionHistoryView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(.white, in: RoundedRectangle(cornerRadius: 16))
                     .overlay(RoundedRectangle(cornerRadius: 16).stroke(HomeColor.border.opacity(0.7)))
-                } else if sessions.isEmpty {
+                case .loaded where sessions.isEmpty:
                     HStack(spacing: 14) {
                         Tuxley(mood: .wave)
                             .frame(width: 52, height: 60)
@@ -54,7 +57,7 @@ struct SessionHistoryView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(.white, in: RoundedRectangle(cornerRadius: 16))
                     .overlay(RoundedRectangle(cornerRadius: 16).stroke(HomeColor.border.opacity(0.7)))
-                } else {
+                case .loaded:
                     VStack(spacing: 0) {
                         ForEach(Array(sessions.enumerated()), id: \.element.id) { index, session in
                             if index > 0 { Divider().padding(.leading, 60) }
@@ -79,8 +82,8 @@ struct SessionHistoryView: View {
                                         onFinish: { selectedSession = nil })
             }
         }
-        .task { await loadSessions() }
-        .refreshable { await loadSessions() }
+        .task { await load() }
+        .refreshable { await load() }
     }
 
     // MARK: - Row
@@ -160,33 +163,47 @@ struct SessionHistoryView: View {
 
     // MARK: - Data
 
-    private func loadSessions() async {
+    private func load() async {
         guard let userID = auth.userID else {
-            errorMessage = "You must be signed in to view your sessions."
-            isLoading = false
+            state = .failed
             return
         }
-        isLoading = true
-        errorMessage = nil
+        if sessions.isEmpty { state = .loading }
         do {
             sessions = try await SessionHistoryService.fetchCompletedSessions(userID: userID)
-            partnerNames = [:]
-            for session in sessions {
-                if let name = await resolvedPartnerName(for: session, currentUserID: userID) {
-                    partnerNames[session.id] = name
-                }
-            }
+            state = .loaded
         } catch {
-            errorMessage = error.localizedDescription
+            print("Loading past sessions failed: \(error)")
+            state = sessions.isEmpty ? .failed : .loaded
+            return
         }
-        isLoading = false
+
+        // Partner names fill in after the list is up.
+        partnerNames = await Self.partnerNames(for: sessions, currentUserID: userID)
     }
 
-    private func resolvedPartnerName(for session: Session, currentUserID: String) async -> String? {
-        guard session.opponentType == .human,
-              let partnerID = session.participants.first(where: { $0 != currentUserID })
-        else { return nil }
-        return (try? await UserService.fetch(userID: partnerID))?.username
+    /// Partner usernames, fetched once per partner rather than once per session.
+    private static func partnerNames(for sessions: [Session], currentUserID: String) async -> [String: String] {
+        let partnerIDs = Set(sessions.compactMap { session -> String? in
+            guard session.opponentType == .human else { return nil }
+            return session.participants.first { $0 != currentUserID }
+        })
+        let usernames: [String: String] = await withTaskGroup(of: (String, String?).self) { group in
+            for id in partnerIDs {
+                group.addTask { (id, try? await UserService.fetch(userID: id)?.username) }
+            }
+            var found: [String: String] = [:]
+            for await (id, name) in group { if let name { found[id] = name } }
+            return found
+        }
+        var names: [String: String] = [:]
+        for session in sessions where session.opponentType == .human {
+            if let id = session.participants.first(where: { $0 != currentUserID }),
+               let name = usernames[id] {
+                names[session.id] = name
+            }
+        }
+        return names
     }
 }
 
@@ -207,4 +224,3 @@ private extension Session {
         (startTime ?? createdAt).formatted(.dateTime.month(.abbreviated).day().year())
     }
 }
-

@@ -28,13 +28,30 @@ struct PracticeView: View {
             case .solo(let starter): "solo-\(starter.id)"
             }
         }
+
+        var mode: Session.Mode {
+            switch self {
+            case .session(let session): session.mode
+            case .solo(let starter): starter.mode
+            }
+        }
+
+        /// The skill it works on: a session's weakest skill, or the drill's skill.
+        var skill: DrillSkill? {
+            switch self {
+            case .session(let session): session.sessionSkillScore?.weakest.flatMap { DrillSkill(rawValue: $0.name) }
+            case .solo(let starter): DrillCatalog.skill(of: starter.drill)
+            }
+        }
     }
 
     @Environment(AuthManager.self) private var auth
 
-    /// Recent analyzed sessions in every mode, newest first.
+    /// Recent completed sessions in every mode, newest first, with this user's scores.
     @State private var sessions: [Session] = []
     @State private var weakestSkill: DrillSkill?
+    /// Two picks, drawn again each time the page loads (see `pickRecommended`).
+    @State private var recommended: [Item] = []
     /// The skill listed under Explore drills. Starts on the weakest skill.
     @State private var selectedSkill: DrillSkill?
     @State private var generatingID: String?
@@ -56,21 +73,12 @@ struct PracticeView: View {
         }
     }
 
-    private func items(for skill: DrillSkill) -> [Item] {
-        sessions(for: skill).map(Item.session) + DrillCatalog.standaloneDrills(for: skill).map(Item.solo)
-    }
-
     private var exploreSkill: DrillSkill { selectedSkill ?? weakestSkill ?? .content }
 
     /// The selected skill's list: the 2 most recent matching sessions, then its solo drills.
     private var exploreItems: [Item] {
         Array(sessions(for: exploreSkill).prefix(2)).map(Item.session)
             + DrillCatalog.standaloneDrills(for: exploreSkill).map(Item.solo)
-    }
-
-    /// Two picks for the weakest skill: sessions first, then solo drills.
-    private var recommended: [Item] {
-        Array(items(for: weakestSkill ?? .content).prefix(2))
     }
 
     var body: some View {
@@ -105,7 +113,8 @@ struct PracticeView: View {
         }
         .background(HomeColor.background.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
-        // Reloads after a drill is completed (it moves lastDrillDate).
+        // Reloads each time the page appears, and after a drill is completed (it
+        // moves lastDrillDate), so Recommended and the sessions stay current.
         .task(id: auth.currentUser?.lastDrillDate) { await load() }
         .navigationDestination(isPresented: $showDestination) { destinationView }
     }
@@ -315,17 +324,52 @@ struct PracticeView: View {
     private func load() async {
         guard let userId = auth.userID else { return }
 
-        var loaded: [Session] = []
-        for mode in DrillCatalog.modes {
-            if let recent = try? await DrillSessionStore.recentAnalyzedSessions(userId: userId, mode: mode) {
-                loaded += recent
+        // One read of the session history for every mode.
+        if let loaded = try? await DrillSessionStore.recentSessions(userId: userId) {
+            sessions = loaded
+        }
+
+        var ranked = DrillSkill.allCases
+        if let profile = try? await SkillProfileService.fetch(for: userId) {
+            ranked = DrillSkill.ranked(in: profile)
+            weakestSkill = ranked.first
+        }
+
+        let pastDrills = (try? await DrillCompletionService.completedDrills(userId: userId)) ?? []
+        recommended = pickRecommended(focus: Array(ranked.prefix(2)), pastDrills: pastDrills)
+    }
+
+    /// Two drills for the user's two weakest skills, picked at random so the list
+    /// changes between visits. Leaves out drills done in the last few days and
+    /// sessions already drilled on, and makes the two picks differ in skill or mode
+    /// when it can.
+    private func pickRecommended(focus: [DrillSkill], pastDrills: [Drill]) -> [Item] {
+        let cutoff = Date().addingTimeInterval(-3 * 24 * 3600)
+        let recent = pastDrills.filter { $0.date >= cutoff }
+        let doneDrills = Set(recent.compactMap { drill in
+            (drill.drillKind ?? drill.taskType?.rawValue).map { DrillCatalog.id(mode: drill.mode, kind: $0) }
+        })
+        let drilledSessions = Set(recent.compactMap { $0.sourceSession?.id })
+
+        // The 3 most recent sessions per skill, plus the skill's solo drills.
+        let all: [Item] = focus.flatMap { skill in
+            sessions(for: skill).prefix(3).map(Item.session)
+                + DrillCatalog.standaloneDrills(for: skill).map(Item.solo)
+        }
+        let fresh = all.filter { item in
+            switch item {
+            case .session(let session): !drilledSessions.contains(session.id)
+            case .solo(let starter): !doneDrills.contains(DrillCatalog.id(mode: starter.mode, kind: starter.drill.rawValue))
             }
         }
-        sessions = loaded.sorted { ($0.startTime ?? $0.createdAt) > ($1.startTime ?? $1.createdAt) }
+        // Everything done lately: fall back to the full list rather than show nothing.
+        let pool = fresh.count >= 2 ? fresh : all
 
-        if let profile = try? await SkillProfileService.fetch(for: userId) {
-            weakestSkill = DrillSkill.weakest(in: profile)
-        }
+        guard let first = pool.randomElement() else { return [] }
+        let rest = pool.filter { $0.id != first.id }
+        let varied = rest.filter { $0.skill != first.skill || $0.mode != first.mode }
+        guard let second = (varied.isEmpty ? rest : varied).randomElement() else { return [first] }
+        return [first, second]
     }
 }
 

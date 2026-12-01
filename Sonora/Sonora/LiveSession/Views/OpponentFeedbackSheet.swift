@@ -4,6 +4,8 @@ struct OpponentFeedbackSheet: View {
     let sessionId: String
     let raterId: String
     let opponentName: String
+    /// The kind of session, which sets the wording and tags (debate, interview, presentation).
+    var mode: Session.Mode = .debate
     var onFinish: () -> Void
 
     @State private var rating = 0
@@ -12,12 +14,12 @@ struct OpponentFeedbackSheet: View {
     @State private var isSubmitting = false
     @State private var errorMessage: String?
 
-    private let tagOptions = ["Good sport", "Challenging", "Respectful", "Strong arguments", "Would debate again"]
+    private var copy: FeedbackCopy { FeedbackCopy(mode: mode, partnerName: opponentName) }
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("How was debating \(opponentName)?") {
+                Section(copy.question) {
                     HStack {
                         ForEach(1...5, id: \.self) { star in
                             Image(systemName: star <= rating ? "star.fill" : "star")
@@ -30,7 +32,7 @@ struct OpponentFeedbackSheet: View {
                 }
 
                 Section("Tags (optional)") {
-                    ForEach(tagOptions, id: \.self) { tag in
+                    ForEach(copy.tags, id: \.self) { tag in
                         Button {
                             if selectedTags.contains(tag) {
                                 selectedTags.remove(tag)
@@ -51,7 +53,7 @@ struct OpponentFeedbackSheet: View {
                 }
 
                 Section("Comments (optional)") {
-                    TextField("Anything else?", text: $comment, axis: .vertical)
+                    TextField(copy.commentPrompt, text: $comment, axis: .vertical)
                         .lineLimit(3...6)
                 }
 
@@ -59,7 +61,7 @@ struct OpponentFeedbackSheet: View {
                     Text(errorMessage).foregroundStyle(.red)
                 }
             }
-            .navigationTitle("Opponent Feedback")
+            .navigationTitle(copy.title)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Skip", action: onFinish)
@@ -88,6 +90,35 @@ struct OpponentFeedbackSheet: View {
             onFinish()
         } catch {
             errorMessage = "Couldn't save feedback. Please try again."
+        }
+    }
+}
+
+/// The sheet's wording for each kind of session. A debate partner is an opponent;
+/// in interview and presentation practice they're a practice partner.
+private struct FeedbackCopy {
+    let title: String
+    let question: String
+    let tags: [String]
+    let commentPrompt: String
+
+    init(mode: Session.Mode, partnerName: String) {
+        switch mode {
+        case .debate:
+            title = "Opponent Feedback"
+            question = "How was debating \(partnerName)?"
+            tags = ["Good sport", "Challenging", "Respectful", "Strong arguments", "Would debate again"]
+            commentPrompt = "Anything else about the debate?"
+        case .interview:
+            title = "Partner Feedback"
+            question = "How was your interview practice with \(partnerName)?"
+            tags = ["Asked good questions", "Thoughtful answers", "Respectful", "Helpful feedback", "Would practice again"]
+            commentPrompt = "Anything else about the interview?"
+        case .speech:
+            title = "Partner Feedback"
+            question = "How was presenting with \(partnerName)?"
+            tags = ["Attentive listener", "Supportive", "Respectful", "Clear delivery", "Would practice again"]
+            commentPrompt = "Anything else about the presentation?"
         }
     }
 }

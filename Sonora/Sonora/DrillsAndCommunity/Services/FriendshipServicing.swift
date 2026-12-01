@@ -93,6 +93,11 @@ actor MockFriendshipService: FriendshipServicing {
 
     func sendRequest(to userId: String) async throws {
         guard users[userId] != nil else { throw MockFriendshipError.userNotFound }
+        // They already asked you: asking back makes you friends (same as FriendshipService).
+        if incomingIds.contains(userId) {
+            try await acceptRequest(from: userId)
+            return
+        }
         outgoingIds.insert(userId)
     }
 
@@ -102,6 +107,7 @@ actor MockFriendshipService: FriendshipServicing {
 
     func acceptRequest(from userId: String) async throws {
         guard incomingIds.remove(userId) != nil else { return }
+        outgoingIds.remove(userId)   // a crossed request you'd sent them is settled too
         friendIds.insert(userId)
     }
 

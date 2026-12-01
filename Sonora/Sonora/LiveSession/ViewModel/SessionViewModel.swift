@@ -33,6 +33,9 @@ func acceptSession(userId: String, sessionID: String) async throws {
         if Set(accepted) == Set(participants) {
             update["status"] = "active"
             update["startTime"] = Timestamp(date: Date())
+            update["roles"] = SessionStructure.assignSides(participants: participants)
+            update["turnIndex"] = 0
+            update["turnStartedAt"] = FieldValue.serverTimestamp()
         }
         txn.updateData(update, forDocument: ref)
         return nil
@@ -116,6 +119,9 @@ func createAISession(userId: String, mode: Session.Mode, topic: DebateTopic? = n
     // Save the selected debate question on the session so the AI knows what to argue
     if mode == .debate, let topic = topic {
         session.prompt = topic.question
+        session.roles = [userId: "a"]
+        session.turnIndex = 0
+        session.turnStartedAt = now
     }
 
     try ref.setData(from: session)   // Dates are saved as Firestore timestamps
@@ -451,13 +457,20 @@ func decodeSession(_ document: DocumentSnapshot) throws -> Session {
         createdAt: createdAt,
         durationSeconds: data["durationSeconds"] as? Double,
         topic: nil,
-        sessionSkillScore: nil,
+        // Keep the scores even when another field stops the full decode, so the
+        // heatmap and history still see them.
+        sessionSkillScore: (data["sessionSkillScore"] as? [String: Any])
+            .flatMap { try? Firestore.Decoder().decode(SessionSkillScore.self, from: $0) },
         summary: data["summary"] as? String,
         prompt: data["prompt"] as? String,
         analysis: data["analysis"] as? String,
         scores: data["scores"] as? [Int],
-        video: data["video"] as? String, 
-        videos: data["videos"] as? [String: String]
+        video: data["video"] as? String,
+        videos: data["videos"] as? [String: String],
+        transcript: data["transcript"] as? String,
+        roles: data["roles"] as?[String: String],
+        turnIndex: data["turnIndex"] as? Int,
+        turnStartedAt: (data["turnStartedAt"] as? Timestamp)?.dateValue(),
     )
 }
 
@@ -564,13 +577,14 @@ func completeSession(sessionID: String) async throws {
         "status": "completed"
     ])
 
-    // Increment session count for each participant
+    // Increment session count for each participant. "totalSessions" is the field the
+    // profile reads (the old "sessionCount" field was never read anywhere).
     if let participants = document.get("participants") as? [String] {
         for userId in participants {
             let userRef = db.collection("Users").document(userId)
 
             try await userRef.setData([
-                "sessionCount": FieldValue.increment(Int64(1))
+                "totalSessions": FieldValue.increment(Int64(1))
             ], merge: true)
         }
     }

@@ -40,22 +40,73 @@ final class FriendshipService {
 
     // MARK: - 1. Send request
 
+    /// Sends a friend request, or, when they've already sent you one, accepts theirs:
+    /// both of you asked, so you become friends instead of leaving two crossed requests.
+    /// Sending again while your request is still pending does nothing.
     func sendRequest(to receiverId: String) async throws {
         guard let uid = currentUserId else { throw FriendshipError.notSignedIn }
         guard receiverId != uid else { throw FriendshipError.invalidUser }
 
-        let ref = collection.document(Self.pairId(uid, receiverId))
-        if try await ref.getDocument().exists { throw FriendshipError.alreadyExists }
+        let existing = try await pairDocuments(with: receiverId)
+        if existing.contains(where: { Self.status(of: $0) == .blocked }) { throw FriendshipError.unavailable }
+        if existing.contains(where: { Self.status(of: $0) == .accepted }) { throw FriendshipError.alreadyExists }
+        if existing.contains(where: { Self.isPending($0, from: receiverId, to: uid) }) {
+            try await acceptRequest(fromUser: receiverId)
+            return
+        }
+        if existing.contains(where: { Self.isPending($0, from: uid, to: receiverId) }) { return }
 
-        try await ref.setData([
-            "requesterId": uid,
-            "receiverId": receiverId,
-            "participants": [uid, receiverId],
-            "status": CommunityFriendshipStatus.pending.rawValue,
-            "blockedBy": NSNull(),
-            "createdAt": FieldValue.serverTimestamp(),
+        // In a transaction, because their request can land between the check above and
+        // this write: then this accepts theirs rather than overwriting it with ours.
+        let ref = collection.document(Self.pairId(uid, receiverId))
+        _ = try await db.runTransaction { txn, errorPointer -> Any? in
+            let snapshot: DocumentSnapshot
+            do { snapshot = try txn.getDocument(ref) }
+            catch { errorPointer?.pointee = error as NSError; return nil }
+
+            if snapshot.exists {
+                if Self.isPending(snapshot, from: receiverId, to: uid) {
+                    txn.updateData([
+                        "status": CommunityFriendshipStatus.accepted.rawValue,
+                        "updatedAt": FieldValue.serverTimestamp()
+                    ], forDocument: ref)
+                }
+                return nil   // anything else already there is left as it is
+            }
+            txn.setData([
+                "requesterId": uid,
+                "receiverId": receiverId,
+                "participants": [uid, receiverId],
+                "status": CommunityFriendshipStatus.pending.rawValue,
+                "blockedBy": NSNull(),
+                "createdAt": FieldValue.serverTimestamp(),
+                "updatedAt": FieldValue.serverTimestamp()
+            ], forDocument: ref)
+            return nil
+        }
+    }
+
+    /// Accepts `otherId`'s request and, in the same write, deletes any request the current
+    /// user sent them (so it leaves their Outgoing list) and any duplicate pending ones.
+    func acceptRequest(fromUser otherId: String) async throws {
+        guard let uid = currentUserId else { throw FriendshipError.notSignedIn }
+        let documents = try await pairDocuments(with: otherId)
+        let pairPath = collection.document(Self.pairId(uid, otherId)).path
+        let incoming = documents.filter { Self.isPending($0, from: otherId, to: uid) }
+        // Keep the pair document when it's the incoming one (that's the one status reads).
+        guard let accepted = incoming.first(where: { $0.reference.path == pairPath }) ?? incoming.first
+        else { throw FriendshipError.notFound }
+
+        let batch = db.batch()
+        batch.updateData([
+            "status": CommunityFriendshipStatus.accepted.rawValue,
             "updatedAt": FieldValue.serverTimestamp()
-        ])
+        ], forDocument: accepted.reference)
+        for document in documents
+        where document.reference.path != accepted.reference.path && Self.status(of: document) == .pending {
+            batch.deleteDocument(document.reference)
+        }
+        try await batch.commit()
     }
 
     // MARK: - 2. Accept (pending -> accepted)
@@ -111,6 +162,29 @@ final class FriendshipService {
     }
 
     // MARK: - Reading
+
+    /// Every friendship document between the current user and `otherId`. Normally just
+    /// the pair document (pairId), but documents saved under other IDs are included so
+    /// a crossed or duplicate request can't be missed.
+    func pairDocuments(with otherId: String) async throws -> [DocumentSnapshot] {
+        guard let uid = currentUserId else { throw FriendshipError.notSignedIn }
+        let snapshot = try await collection
+            .whereField("participants", arrayContains: uid)
+            .getDocuments()
+        return snapshot.documents.filter {
+            ($0.get("participants") as? [String])?.contains(otherId) == true
+        }
+    }
+
+    static func status(of document: DocumentSnapshot) -> CommunityFriendshipStatus? {
+        (document.get("status") as? String).flatMap(CommunityFriendshipStatus.init(rawValue:))
+    }
+
+    static func isPending(_ document: DocumentSnapshot, from requester: String, to receiver: String) -> Bool {
+        status(of: document) == .pending
+            && document.get("requesterId") as? String == requester
+            && document.get("receiverId") as? String == receiver
+    }
 
     /// All friendships (any status) involving the current user.
     func fetchMyFriendships() async throws -> [CommunityFriendship] {

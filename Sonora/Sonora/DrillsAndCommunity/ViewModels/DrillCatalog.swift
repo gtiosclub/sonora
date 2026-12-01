@@ -27,13 +27,18 @@ enum DrillSkill: String, CaseIterable, Identifiable {
 
     /// The user's weakest skill, from their SkillProfile scores.
     static func weakest(in profile: SkillProfile) -> DrillSkill {
+        ranked(in: profile).first ?? .content
+    }
+
+    /// The four skills from weakest to strongest, by the user's SkillProfile scores.
+    static func ranked(in profile: SkillProfile) -> [DrillSkill] {
         let scores: [(DrillSkill, Int)] = [
             (.content, profile.content.score),
             (.clarity, profile.clarity.score),
             (.confidence, profile.confidence.score),
             (.engagement, profile.engaging.score),
         ]
-        return scores.min { $0.1 < $1.1 }?.0 ?? .content
+        return scores.sorted { $0.1 < $1.1 }.map(\.0)
     }
 }
 
