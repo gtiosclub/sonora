@@ -49,7 +49,7 @@ extension DrillFeedback {
         from outcome: DrillCompletionService.Outcome,
         userInitial: String? = nil,
         dailyGoalCompleted: Int? = nil,
-        dailyGoalTarget: Int = 3
+        dailyGoalTarget: Int = StreakService.dailyGoalDrills
     ) -> DrillFeedback {
         let drill = outcome.drill
         // `results` is empty until a drill response is scored; treat that as "not scored".
@@ -240,7 +240,7 @@ struct DrillFeedbackView: View {
                 Text("\(feedback.streak)-day streak. Keep it going!")
                     .font(.system(size: 14, weight: .semibold))
                 if let done = feedback.dailyGoalCompleted {
-                    Text("Daily goal: \(done) of \(feedback.dailyGoalTarget) drills complete")
+                    Text("Daily goal: \(min(done, feedback.dailyGoalTarget)) of \(feedback.dailyGoalTarget) drill\(feedback.dailyGoalTarget == 1 ? "" : "s") complete")
                         .font(.system(size: 12))
                         .opacity(0.9)
                 }

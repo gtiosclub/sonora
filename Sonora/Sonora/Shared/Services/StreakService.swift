@@ -8,6 +8,10 @@ import FirebaseFirestore
 
 /// Daily drill streak: one or more finished drills on a calendar day counts that day.
 enum StreakService {
+    /// Drills a day for the daily goal. One drill a day keeps the streak going, so
+    /// Practice and the drill feedback screen both use this.
+    static let dailyGoalDrills = 1
+
     struct Result {
         let streak: Int
         /// A streak freeze covered a missed day.

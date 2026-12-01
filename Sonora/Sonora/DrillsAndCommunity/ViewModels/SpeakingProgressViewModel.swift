@@ -47,7 +47,8 @@ final class SpeakingProgressViewModel: ObservableObject {
 
     init(sessionScores: [SessionSkillScore]? = nil, userId: String? = nil) {
         self.userId = userId
-        let scores = sessionScores ?? (userId == nil ? exampleSessionScores : [])
+        // Empty until the user's own scores load (sample scores are for previews only).
+        let scores = sessionScores ?? []
         self.sessionScores = scores
         self.heatMapViewModel = HeatMapViewModel(
             sessionScores: scores,
