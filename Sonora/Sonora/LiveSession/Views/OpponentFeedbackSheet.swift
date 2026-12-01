@@ -385,8 +385,7 @@ private extension View {
     func feedbackCard() -> some View {
         padding(18)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.white, in: RoundedRectangle(cornerRadius: 20))
-            .overlay(RoundedRectangle(cornerRadius: 20).stroke(HomeColor.border.opacity(0.6)))
+            .glassCard(cornerRadius: 20)
     }
 }
 

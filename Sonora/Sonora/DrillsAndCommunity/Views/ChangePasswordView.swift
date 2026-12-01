@@ -127,9 +127,7 @@ struct ChangePasswordView: View {
             .opacity(viewModel.canSubmit ? 1 : 0.5)
         }
         .padding(16)
-        .background(RoundedRectangle(cornerRadius: 20).fill(ProfilePalette.softBeige))
-        .overlay(RoundedRectangle(cornerRadius: 20)
-            .strokeBorder(ProfilePalette.lavender, lineWidth: 1))
+        .glassCard(cornerRadius: 20)
     }
 
     private func passwordField(_ label: String, text: Binding<String>, reveal: Binding<Bool>) -> some View {

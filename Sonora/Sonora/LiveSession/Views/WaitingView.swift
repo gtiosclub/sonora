@@ -97,10 +97,7 @@ struct WaitingView: View {
                 .padding(.horizontal, 24)
                 .padding(.vertical, 26)
                 .frame(maxWidth: .infinity)
-                .background(
-                    Color(red: 196.0 / 255, green: 195.0 / 255, blue: 227.0 / 255)
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 28))
+                .glassCard(cornerRadius: 28, tint: Color(red: 196.0 / 255, green: 195.0 / 255, blue: 227.0 / 255))
 
                 Spacer()
 

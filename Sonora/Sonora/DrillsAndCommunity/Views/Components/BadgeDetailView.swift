@@ -58,8 +58,7 @@ struct BadgeDetailView: View {
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 16).fill(ProfilePalette.cardFill))
-            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(ProfilePalette.lavender, lineWidth: 1))
+            .glassCard(cornerRadius: 16)
 
             Spacer(minLength: 0)
 

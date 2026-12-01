@@ -139,7 +139,7 @@ struct SessionFeedbackView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .background(FeedbackColor.apricotFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .glassCard(cornerRadius: 14, tint: FeedbackColor.apricotFill)
     }
 
     // MARK: Overall
@@ -165,7 +165,7 @@ struct SessionFeedbackView: View {
         .padding(.horizontal, 18)
         .padding(.vertical, 22)
         .frame(maxWidth: .infinity)
-        .background(FeedbackColor.olive, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .glassCard(cornerRadius: 20, tint: FeedbackColor.olive)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Overall score \(feedback.overallScore) out of 100. \(comparisonText)")
     }
@@ -353,18 +353,6 @@ struct SparklineShape: Shape {
             if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
         }
         return path
-    }
-}
-
-extension Color {
-    init(hex: UInt, opacity: Double = 1) {
-        self.init(
-            .sRGB,
-            red: Double((hex >> 16) & 0xFF) / 255,
-            green: Double((hex >> 8) & 0xFF) / 255,
-            blue: Double(hex & 0xFF) / 255,
-            opacity: opacity
-        )
     }
 }
 

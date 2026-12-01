@@ -157,7 +157,7 @@ struct PracticeView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(HomeColor.yellow, in: RoundedRectangle(cornerRadius: 18))
+        .glassCard(cornerRadius: 18, tint: HomeColor.yellow)
     }
 
     private var dailyGoalMessage: String {
@@ -229,7 +229,7 @@ struct PracticeView: View {
             }
             .padding(14)
             .frame(maxWidth: .infinity, minHeight: 110, alignment: .topLeading)
-            .background(HomeColor.lavender, in: RoundedRectangle(cornerRadius: 16))
+            .glassCard(cornerRadius: 16, tint: HomeColor.lavender, interactive: true)
         }
         .buttonStyle(.plain)
         .disabled(generatingID != nil)
@@ -245,8 +245,7 @@ struct PracticeView: View {
                 drillRow(item)
             }
         }
-        .background(.white, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(HomeColor.border.opacity(0.7)))
+        .glassCard(cornerRadius: 14)
     }
 
     private func drillRow(_ item: Item) -> some View {

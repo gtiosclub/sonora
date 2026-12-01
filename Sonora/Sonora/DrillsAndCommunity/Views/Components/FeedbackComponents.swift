@@ -27,12 +27,7 @@ struct FeedbackCard<Content: View>: View {
             .padding(.horizontal, 22)
             .padding(.vertical, 18)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(.secondarySystemGroupedBackground))
-            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .stroke(Color(.separator).opacity(0.5), lineWidth: 1)
-            )
+            .glassCard(cornerRadius: 20)
     }
 }
 
