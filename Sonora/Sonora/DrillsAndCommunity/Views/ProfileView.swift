@@ -122,11 +122,6 @@ struct ProfileView: View {
                         Text(badgeHeading(category))
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(ProfilePalette.secondaryText)
-                        if category == .streak {
-                            Text("Kept while your daily drill streak lasts.")
-                                .font(.caption)
-                                .foregroundStyle(ProfilePalette.secondaryText)
-                        }
 
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 72))], spacing: 12) {
                             ForEach(viewModel.allBadges.filter { $0.category == category }) { badge in
