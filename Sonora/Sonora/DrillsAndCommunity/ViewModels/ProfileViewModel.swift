@@ -33,8 +33,6 @@ final class ProfileViewModel: ObservableObject {
     // assigns what they do.
     var onBack: (() -> Void)?                  // nil = no back button shown
     var onSettings: () -> Void = {}
-    var onAddMasteredTopic: () -> Void = {}
-    var onAddChallengingTopic: () -> Void = {}
     var onAddMode: () -> Void = {}
 
     @Published private var sessionScores: [SessionSkillScore] = []
@@ -80,10 +78,14 @@ final class ProfileViewModel: ObservableObject {
     var levelText: String { "\((xpLevel.tier - 1) * 10 + xpLevel.level)" }
     var xpProgressText: String { "\(totalXP)" }
 
-    var streakText: String { "\(streak) day\(streak == 1 ? "" : "s")" }
+    var streakText: String { "\(streak) Day\(streak == 1 ? "" : "s")" }
 
-    var masteredTopics: [String] { profile.masteredTopics }
-    var challengingTopics: [String] { profile.challengingTopics }
+    /// Seconds spoken in sessions and drills; nil until loaded.
+    @Published private(set) var speakingSeconds: Double?
+    var speakingTimeText: String {
+        SpeakingTimeService.format(speakingSeconds ?? Double(profile.totalSpeakingSeconds))
+    }
+
     var modes: [String] { profile.modes }
 
     // New in v2 design (requires UserProfile.pronouns and UserProfile.totalDrills)
@@ -159,7 +161,9 @@ final class ProfileViewModel: ObservableObject {
 
         // The same totals the badges are measured against, so a count shown here
         // always matches the badges earned (sessions = what Past sessions lists).
+        async let speaking = try? SpeakingTimeService.totalSeconds(userId: profile.id)
         let totals = try? await AchievementService.totals(userId: profile.id)
+        if let seconds = await speaking { speakingSeconds = seconds }
         if let totals {
             completedSessions = totals.sessions
             completedDrills = totals.drills
@@ -187,53 +191,7 @@ final class ProfileViewModel: ObservableObject {
     func editProfileTapped() { showEditProfile = true }
     func viewProgressTapped() { showProgress = true }
     func settingsTapped() { onSettings() }
-    func addMasteredTopicTapped() { onAddMasteredTopic() }
-    func addChallengingTopicTapped() { onAddChallengingTopic() }
     func addModeTapped() { onAddMode() }
-
-    // MARK: - Topics
-
-    enum TopicList { case mastered, challenging }
-
-    /// Adds a topic (ignored if it's empty or already listed, ignoring case) and saves.
-    func addTopic(_ topic: String, to list: TopicList) async {
-        let topic = topic.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !topic.isEmpty else { return }
-        var updated = profile
-        switch list {
-        case .mastered:
-            guard !updated.masteredTopics.contains(where: { $0.caseInsensitiveCompare(topic) == .orderedSame })
-            else { return }
-            updated.masteredTopics.append(topic)
-        case .challenging:
-            guard !updated.challengingTopics.contains(where: { $0.caseInsensitiveCompare(topic) == .orderedSame })
-            else { return }
-            updated.challengingTopics.append(topic)
-        }
-        await saveTopics(updated)
-    }
-
-    func removeTopic(_ topic: String, from list: TopicList) async {
-        var updated = profile
-        switch list {
-        case .mastered: updated.masteredTopics.removeAll { $0 == topic }
-        case .challenging: updated.challengingTopics.removeAll { $0 == topic }
-        }
-        await saveTopics(updated)
-    }
-
-    /// Shows the change straight away, then saves; undone if saving fails.
-    private func saveTopics(_ updated: UserProfile) async {
-        let previous = profile
-        profile = updated
-        do {
-            try await repository.saveProfile(updated)
-            errorMessage = nil
-        } catch {
-            profile = previous
-            errorMessage = "Couldn't save your topics. Try again."
-        }
-    }
 
     // MARK: - Child ViewModels
     func makeEditViewModel() -> EditProfileViewModel {

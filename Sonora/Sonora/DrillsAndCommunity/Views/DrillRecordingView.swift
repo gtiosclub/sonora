@@ -40,9 +40,12 @@ struct DrillRecordingView: View {
     }
 
     var body: some View {
-        VStack(spacing: 18) {
+        VStack(spacing: 16) {
             topBar
-            taskCard
+            TimelineView(.periodic(from: .now, by: 0.25)) { context in
+                timer(elapsed: elapsed(at: context.date))
+            }
+            promptCard
             stage
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             statusLine
@@ -63,14 +66,17 @@ struct DrillRecordingView: View {
 
     // MARK: - Pieces
 
+    private static let maxSeconds = Double(DrillRecordingModel.maximumSeconds)
+    private static let green = Color(hex: 0x8B9A56)
+
     private var topBar: some View {
         SonoraTopBar(title: request.kind.title) {
             Button {
                 if model.hasRecording { confirmDiscard = true } else { close() }
             } label: {
                 Image(systemName: "xmark")
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(ProfilePalette.deepPlum)
+                    .font(.title3.weight(.regular))
+                    .foregroundStyle(HomeColor.inactive)
                     .frame(width: 44, height: 44)
             }
             .accessibilityLabel("Close")
@@ -80,23 +86,71 @@ struct DrillRecordingView: View {
         }
     }
 
-    private var taskCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("Your task", systemImage: request.kind.icon)
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(HomeColor.purple)
-            Text(request.kind.instruction)
+    /// Seconds recorded so far (live while recording, the take's length afterwards).
+    private func elapsed(at now: Date) -> Double {
+        switch model.phase {
+        case .recording(let start): min(now.timeIntervalSince(start), Self.maxSeconds)
+        case .recorded(_, let seconds): seconds
+        case .analyzing: model.recordedSeconds
+        default: 0
+        }
+    }
+
+    /// Progress bar, time limit, and the big countdown.
+    private func timer(elapsed: Double) -> some View {
+        let remaining = max(0, Self.maxSeconds - elapsed)
+        return VStack(spacing: 6) {
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(HomeColor.lavender)
+                    Capsule().fill(Self.green)
+                        .frame(width: geo.size.width * min(1, elapsed / Self.maxSeconds))
+                }
+            }
+            .frame(height: 8)
+            Text("\(DrillRecordingModel.maximumSeconds / 60) minutes")
+                .font(.system(size: 13))
+                .foregroundStyle(HomeColor.text.opacity(0.7))
+                .frame(maxWidth: .infinity, alignment: .trailing)
+
+            Text(Self.countdown(remaining))
+                .font(.system(size: 76, weight: .heavy))
+                .monospacedDigit()
+                .foregroundStyle(HomeColor.text)
+                .minimumScaleFactor(0.6)
+                .lineLimit(1)
+            Text("seconds remaining")
                 .font(.system(size: 15))
+                .foregroundStyle(HomeColor.text.opacity(0.75))
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(Int(remaining.rounded(.up))) seconds remaining")
+    }
+
+    /// "02:00"
+    private static func countdown(_ seconds: Double) -> String {
+        let total = Int(seconds.rounded(.up))
+        return String(format: "%02d:%02d", total / 60, total % 60)
+    }
+
+    /// The question to answer, with the drill's instruction as a tip.
+    private var promptCard: some View {
+        let hasPrompt = !request.prompt.trimmingCharacters(in: .whitespaces).isEmpty
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(hasPrompt ? request.prompt : request.kind.instruction)
+                .font(.system(size: 22, weight: .bold))
                 .foregroundStyle(HomeColor.text)
                 .fixedSize(horizontal: false, vertical: true)
-            if !request.prompt.isEmpty {
-                Text(request.prompt)
-                    .font(.system(size: 13))
-                    .foregroundStyle(HomeColor.inactive)
+            if hasPrompt {
+                Text(request.kind.instruction)
+                    .font(.system(size: 14))
+                    .foregroundStyle(HomeColor.text.opacity(0.75))
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .drillCard()
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(HomeColor.lavender, in: RoundedRectangle(cornerRadius: 20))
     }
 
     @ViewBuilder
@@ -108,18 +162,15 @@ struct DrillRecordingView: View {
                     if model.isRecording { recordingBadge.padding(12) }
                 }
         } else {
+            // Tuxley listens; the halo follows the voice while recording.
             TimelineView(.animation(minimumInterval: 0.05, paused: !model.isRecording)) { _ in
                 let level = model.isRecording ? model.audioLevel : 0
                 ZStack {
                     Circle()
                         .fill(HomeColor.lavender.opacity(0.35))
-                        .frame(width: 150 + 90 * level, height: 150 + 90 * level)
-                    Circle()
-                        .fill(model.isRecording ? Color(hex: 0xE2553A) : HomeColor.purple)
-                        .frame(width: 120, height: 120)
-                    Image(systemName: model.isRecording ? "waveform" : "mic.fill")
-                        .font(.system(size: 42, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .frame(width: 96 + 70 * level, height: 96 + 70 * level)
+                    Tuxley(mood: .happy)
+                        .frame(height: 96)
                 }
                 .animation(.easeOut(duration: 0.1), value: level)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -137,61 +188,54 @@ struct DrillRecordingView: View {
         .background(.black.opacity(0.5), in: Capsule())
     }
 
-    /// Timer while recording, otherwise the current hint, progress step or error.
+    /// "Recording in progress" while recording, otherwise the current hint, progress
+    /// step or error.
     private var statusLine: some View {
-        TimelineView(.periodic(from: .now, by: 0.25)) { context in
-            Group {
-                switch model.phase {
-                case .preparing:
-                    Text("Getting ready…")
-                case .ready:
-                    Text("Speak for at least \(DrillRecordingModel.minimumSeconds) seconds, up to \(DrillRecordingModel.maximumSeconds / 60) minutes.")
-                case .recording(let start):
-                    let elapsed = context.date.timeIntervalSince(start)
-                    Text("\(elapsed.asClock) / \(Double(DrillRecordingModel.maximumSeconds).asClock)")
-                        .monospacedDigit()
-                        .font(.system(size: 22, weight: .bold))
-                        .foregroundStyle(HomeColor.text)
-                case .recorded(_, let seconds):
-                    Text("Recorded \(seconds.asClock). Submit it for feedback, or record again.")
-                case .analyzing(let step):
-                    HStack(spacing: 8) {
-                        ProgressView().tint(HomeColor.purple)
-                        Text(step)
-                    }
-                case .failed(let message):
-                    Text(message).foregroundStyle(Color(hex: 0xB4581F))
+        Group {
+            switch model.phase {
+            case .preparing:
+                Text("Getting ready…")
+            case .ready:
+                Text("Speak for at least \(DrillRecordingModel.minimumSeconds) seconds, up to \(DrillRecordingModel.maximumSeconds / 60) minutes.")
+            case .recording:
+                HStack(spacing: 8) {
+                    Circle().fill(HomeColor.orange).frame(width: 9, height: 9)
+                    Text("Recording in progress")
+                        .foregroundStyle(HomeColor.text.opacity(0.8))
                 }
+            case .recorded(_, let seconds):
+                Text("Recorded \(seconds.asClock). Submit it for feedback, or record again.")
+            case .analyzing(let step):
+                HStack(spacing: 8) {
+                    ProgressView().tint(HomeColor.purple)
+                    Text(step)
+                }
+            case .failed(let message):
+                Text(message).foregroundStyle(Color(hex: 0xB4581F))
             }
-            .font(.subheadline)
-            .foregroundStyle(HomeColor.inactive)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
-            .fixedSize(horizontal: false, vertical: true)
         }
+        .font(.subheadline)
+        .foregroundStyle(HomeColor.inactive)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder
     private var controls: some View {
         switch model.phase {
         case .preparing, .analyzing:
-            Button("Start recording") {}
-                .buttonStyle(DrillPrimaryButtonStyle())
+            recordButton(icon: "mic.fill", label: "Start recording") {}
                 .disabled(true)
+                .opacity(0.5)
         case .ready:
-            Button {
+            recordButton(icon: "mic.fill", label: "Start recording") {
                 Task { await model.startRecording() }
-            } label: {
-                Label("Start recording", systemImage: "record.circle")
             }
-            .buttonStyle(DrillPrimaryButtonStyle())
         case .recording:
-            Button {
+            recordButton(icon: "stop.fill", label: "Stop") {
                 Task { await model.stopRecording() }
-            } label: {
-                Label("Stop", systemImage: "stop.fill")
             }
-            .buttonStyle(DrillPrimaryButtonStyle())
         case .recorded:
             VStack(spacing: 12) {
                 Button {
@@ -222,6 +266,24 @@ struct DrillRecordingView: View {
                 }
             }
         }
+    }
+
+    /// The big round green button (start / stop), with its label under it.
+    private func recordButton(icon: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 10) {
+                Image(systemName: icon)
+                    .font(.system(size: 34, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 96, height: 96)
+                    .background(Self.green, in: Circle())
+                Text(label)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(HomeColor.text.opacity(0.8))
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
     }
 
     private var rerecordButton: some View {
@@ -289,6 +351,8 @@ final class DrillRecordingModel {
     var isBusy: Bool { if case .analyzing = phase { true } else { false } }
     var isSaving: Bool { isBusy }
     var audioLevel: Double { audio.level }
+    /// Length of the last finished take (0 if none).
+    var recordedSeconds: Double { recording?.seconds ?? 0 }
 
     func prepare() async {
         guard phase == .preparing else { return }

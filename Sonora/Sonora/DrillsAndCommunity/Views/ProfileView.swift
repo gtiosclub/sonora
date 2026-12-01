@@ -17,13 +17,10 @@ struct ProfileView: View {
     @State private var showNotifications = false
     @State private var showFriends = false
     @State private var pendingRequests = 0
-    @State private var profilePhoto: UIImage?
     @State private var sharingBadge: AchievementDefinition?
     @State private var showDrillHistory = false
     @State private var showSessionHistory = false
     /// Which topic list the "Add topic" prompt adds to (nil = prompt closed).
-    @State private var addingTopicTo: ProfileViewModel.TopicList?
-    @State private var newTopic = ""
 
     init(viewModel: ProfileViewModel, friendshipService: FriendshipServicing,
          postService: (any PostServicing)? = nil) {
@@ -55,19 +52,11 @@ struct ProfileView: View {
 
                 ProfileBody(
                     data: displayData,
-                    photo: profilePhoto,
                     onFriendsTapped: { showFriends = true },
-                    onAddMastered: { startAddingTopic(to: .mastered) },
-                    onAddChallenging: { startAddingTopic(to: .challenging) },
-                    onRemoveMastered: { topic in
-                        Task { await viewModel.removeTopic(topic, from: .mastered) }
-                    },
-                    onRemoveChallenging: { topic in
-                        Task { await viewModel.removeTopic(topic, from: .challenging) }
-                    },
                     onDrillsTapped: { showDrillHistory = true },
                     onSessionsTapped: { showSessionHistory = true },
-                    onViewProgress: { viewModel.viewProgressTapped() }
+                    onViewProgress: { viewModel.viewProgressTapped() },
+                    onEditBio: { viewModel.editProfileTapped() }
                 ) { }
 
                 if !viewModel.skillAverages.isEmpty {
@@ -178,23 +167,6 @@ struct ProfileView: View {
         }
         .navigationDestination(isPresented: $showDrillHistory) { DrillHistoryView() }
         .navigationDestination(isPresented: $showSessionHistory) { SessionHistoryView() }
-        .alert(
-            addingTopicTo == .challenging ? "Add a challenging topic" : "Add a mastered topic",
-            isPresented: Binding(
-                get: { addingTopicTo != nil },
-                set: { if !$0 { addingTopicTo = nil } }
-            )
-        ) {
-            TextField("Topic", text: $newTopic)
-            Button("Cancel", role: .cancel) { addingTopicTo = nil }
-            Button("Add") {
-                if let list = addingTopicTo {
-                    let topic = newTopic
-                    Task { await viewModel.addTopic(topic, to: list) }
-                }
-                addingTopicTo = nil
-            }
-        }
         // new destinations
         .navigationDestination(isPresented: $showSettings) {
             SettingsView(initials: viewModel.initials,
@@ -225,20 +197,17 @@ struct ProfileView: View {
             await viewModel.load()
             await viewModel.loadFriendCount()
             await loadPending()
-            profilePhoto = ProfilePhotoStore.load(for: viewModel.profile.id)
         }
         .refreshable {
             await viewModel.load()
             await viewModel.loadFriendCount()
             await loadPending()
         }
-        .onChange(of: viewModel.showEditProfile) { _, showing in
-            if !showing { profilePhoto = ProfilePhotoStore.load(for: viewModel.profile.id) }
-        }
     }
 
     private var displayData: ProfileDisplayData {
         ProfileDisplayData(
+            userId: viewModel.profile.id,
             displayName: viewModel.displayName,
             pronouns: "",
             initials: viewModel.initials,
@@ -248,15 +217,9 @@ struct ProfileView: View {
             level: viewModel.levelText,
             xpProgress: viewModel.xpProgressText,
             streak: viewModel.streakText,
-            bio: viewModel.bio,
-            mastered: viewModel.masteredTopics,
-            challenging: viewModel.challengingTopics
+            speakingTime: viewModel.speakingTimeText,
+            bio: viewModel.bio
         )
-    }
-
-    private func startAddingTopic(to list: ProfileViewModel.TopicList) {
-        newTopic = ""
-        addingTopicTo = list
     }
 
     private func refreshCounts() {

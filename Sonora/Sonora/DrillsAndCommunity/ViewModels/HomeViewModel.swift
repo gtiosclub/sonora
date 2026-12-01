@@ -11,34 +11,30 @@ import Observation
 @Observable
 final class HomeViewModel {
     private(set) var progress: UserProgress?
-    private(set) var skillProfile: SkillProfile?
-    /// The three most-recent completed sessions (newest first).
-    private(set) var recentSessions: [Session] = []
+    /// The user's most recent scored session, the same one the Progress tab's
+    /// "latest" skills show. nil until loaded, or when no session has been scored.
+    private(set) var latestScores: SessionSkillScore?
     /// Completed sessions, counted from the same list Past sessions shows.
     private(set) var completedSessionCount: Int = 0
 
-    /// Convenience: the single most-recent session (used by legacy callers).
-    var recentSession: Session? { recentSessions.first }
-
     func load(userId: String) async {
         async let progress = try? UserProgressService.fetch(for: userId)
-        // Old SkillProfile docs may not decode; fall back to the sign-up defaults (same as UserProgressService)
-        async let skillProfile = (try? SkillProfileService.fetch(for: userId)) ?? SkillProfile.makeNew(userId: userId)
+        // Same source as the Progress tab, so Home's skill scores match it.
+        async let scores = try? SessionScoreHistoryStore().history(forUserID: userId)
         async let completed = try? SessionHistoryService.fetchCompletedSessions(userID: userId)
 
-        let (fetchedProgress, fetchedProfile, fetchedSessions) = await (progress, skillProfile, completed)
+        let (fetchedProgress, fetchedScores, fetchedSessions) = await (progress, scores, completed)
 
         self.progress = fetchedProgress
-        self.skillProfile = fetchedProfile
-        self.recentSessions = Array((fetchedSessions ?? []).prefix(3))   // newest first
+        if let fetchedScores { self.latestScores = fetchedScores.last }   // oldest first
         // Count from the live session list; fall back to the stored count if the fetch failed (e.g. offline).
         self.completedSessionCount = fetchedSessions?.count ?? fetchedProgress?.completedSessions ?? 0
     }
 
     private var allSkills: [(name: String, score: Int)] {
-        guard let p = skillProfile else { return [] }
-        return [("Content", p.content.score), ("Clarity", p.clarity.score),
-                ("Confidence", p.confidence.score), ("Engagement", p.engaging.score)]
+        guard let s = latestScores else { return [] }
+        return [("Content", s.content.score), ("Clarity", s.clarity.score),
+                ("Confidence", s.confidence.score), ("Engagement", s.engagement.score)]
     }
 
     /// The highest-scoring skill, for the lead progress card

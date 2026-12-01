@@ -16,8 +16,6 @@ extension PreferenceProfile {
             practiceLength: .medium,
             difficulty: .moderate,
             feedbackStyle: .detailed,
-            goodTopics: [.technology, .science],
-            badTopics: [.politics],
             modes: [.interview, .debate]
         )
     }

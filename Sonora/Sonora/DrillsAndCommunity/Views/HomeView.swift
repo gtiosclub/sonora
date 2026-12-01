@@ -25,14 +25,9 @@ struct HomeView: View {
     @Environment(AuthManager.self) private var auth
     @State private var viewModel = HomeViewModel()
     @State private var showPairing = false
-    @State private var showDeveloperTools = false
     /// Skips the first `onAppear` (the `.task` already loads then); reloads on later
     /// reappears, e.g. returning from a just-finished session.
     @State private var hasAppeared = false
-    /// Pushes the tapped recent session's analysis feedback.
-    @State private var selectedSession: Session? = nil
-    @State private var showAllSessions = false
-    @State private var profilePhoto: UIImage?
     /// Opens the Profile tab (set by MainTabView). Tapped from the avatar in the header.
     var onOpenProfile: () -> Void = {}
 
@@ -43,18 +38,7 @@ struct HomeView: View {
                 statPills
                 practiceBanner
                 section("Quick start") { quickStart }
-                section("Recent sessions") { recentSessions }
                 section("Your progress") { progressCards }
-
-                // ContentView: test screens and Sign out.
-                Button {
-                    showDeveloperTools = true
-                } label: {
-                    Label("Developer tools", systemImage: "wrench.and.screwdriver")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(HomeColor.inactive)
-                }
-                .frame(maxWidth: .infinity)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
@@ -63,7 +47,6 @@ struct HomeView: View {
         .toolbar(.hidden, for: .navigationBar)
         .task(id: auth.userID) {
             if let userId = auth.userID {
-                profilePhoto = ProfilePhotoStore.load(for: userId)
                 await viewModel.load(userId: userId)
             }
         }
@@ -75,26 +58,13 @@ struct HomeView: View {
             }
             hasAppeared = true
         }
-        .navigationDestination(isPresented: Binding(
-            get: { selectedSession != nil },
-            set: { if !$0 { selectedSession = nil } }
-        )) {
-            if let session = selectedSession, let userID = auth.userID {
-                LiveSessionAnalysisView(session: session, userID: userID,
-                                        onFinish: { selectedSession = nil })
-            }
-        }
-        .navigationDestination(isPresented: $showAllSessions) {
-            RecentSessionsView(userID: auth.userID ?? "")
-        }
         .fullScreenCover(isPresented: $showPairing) { PairingSetupView() }
-        .sheet(isPresented: $showDeveloperTools) { ContentView() }
     }
 
     // MARK: Header
 
     private var header: some View {
-        let name = auth.currentUser?.username ?? "there"
+        let name = auth.currentUser?.displayName ?? "there"
         return HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("\(greeting),")
@@ -106,21 +76,13 @@ struct HomeView: View {
             }
             Spacer()
             Button(action: onOpenProfile) {
-                Group {
-                    if let profilePhoto {
-                        Image(uiImage: profilePhoto)
-                            .resizable()
-                            .scaledToFill()
-                    } else {
-                        Text(name.prefix(1).uppercased())
-                            .font(.headline)
-                            .foregroundStyle(HomeColor.olive)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .background(Color(hex: 0xE9F0DF))
-                    }
+                UserAvatar(userId: auth.userID, size: 46) {
+                    Text(name.prefix(1).uppercased())
+                        .font(.headline)
+                        .foregroundStyle(HomeColor.olive)
+                        .frame(width: 46, height: 46)
+                        .background(Color(hex: 0xE9F0DF), in: Circle())
                 }
-                .frame(width: 46, height: 46)
-                .clipShape(Circle())
                 .contentShape(Circle())
             }
             .buttonStyle(.plain)
@@ -157,14 +119,15 @@ struct HomeView: View {
     // MARK: Banner
 
     private var practiceBanner: some View {
-        Button { showPairing = true } label: {
+        // Practice Drills: today's recommended drills for the weakest skills.
+        NavigationLink { PracticeView() } label: {
             HStack(spacing: 16) {
                 Tuxley(mood: .wave)
                     .frame(width: 80, height: 96)
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("AI Interview Practice")
+                    Text("Do a quick drill")
                         .font(.system(size: 18, weight: .bold))
-                    Text("Focus on speaking and confidence")
+                    Text("Short drills for your weakest skills")
                         .font(.system(size: 14, weight: .semibold))
                         .opacity(0.7)
                 }
@@ -206,11 +169,6 @@ struct HomeView: View {
             Button { showPairing = true } label: {
                 quickStartCard("Live Pairing", icon: "person.2", tint: Color(hex: 0x5B5FC0), fill: Color(hex: 0xEEF2FC))
             }
-            NavigationLink {
-                SpeakingProgressView(viewModel: SpeakingProgressViewModel(userId: auth.userID))
-            } label: {
-                quickStartCard("Deltas", icon: "chart.bar.fill", tint: Color(hex: 0x9A6BCB), fill: Color(hex: 0xF2EDF8))
-            }
         }
         .buttonStyle(.plain)
     }
@@ -230,76 +188,31 @@ struct HomeView: View {
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(HomeColor.border))
     }
 
+    // MARK: Progress
+
     @ViewBuilder
-    private var recentSessions: some View {
-        if viewModel.recentSessions.isEmpty {
-            Text("No sessions yet — start one above!")
+    private var progressCards: some View {
+        if let best = viewModel.strongestSkill {
+            skillCards(best: best)
+        } else {
+            Text("Finish a session to see your skill scores here.")
                 .font(.subheadline)
                 .foregroundStyle(HomeColor.inactive)
                 .homeCard()
-        } else {
-            VStack(spacing: 10) {
-                ForEach(viewModel.recentSessions) { session in
-                    Button {
-                        selectedSession = session
-                    } label: {
-                        recentSessionRow(session)
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                Button {
-                    showAllSessions = true
-                } label: {
-                    Text("See more")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(HomeColor.purple)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(HomeColor.lavender.opacity(0.35), in: RoundedRectangle(cornerRadius: 14))
-                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(HomeColor.border.opacity(0.6)))
-                }
-                .buttonStyle(.plain)
-            }
         }
     }
 
-    private func recentSessionRow(_ session: Session) -> some View {
-        HStack(spacing: 14) {
-            // Per-user score (from main) so a debate shows the viewer's own scores.
-            Tuxley(mood: TuxleyMood(score: session.averageScore(for: auth.userID) ?? 70))
-                .padding(6)
-                .frame(width: 44, height: 44)
-                .background(HomeColor.background, in: Circle())
-            VStack(alignment: .leading, spacing: 4) {
-                Text("\(session.mode.homeTitle) · \(session.dayText)")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(HomeColor.purple)
-                Text(session.detailText(for: auth.userID))
-                    .font(.caption)
-                    .foregroundStyle(HomeColor.inactive)
-            }
-            Spacer()
-            Image(systemName: "chevron.right")
-                .font(.caption.bold())
-                .foregroundStyle(HomeColor.text)
-        }
-        .homeCard()
-    }
-
-    // MARK: Progress
-
-    private var progressCards: some View {
-        let best = viewModel.strongestSkill
-        return HStack(alignment: .top, spacing: 14) {
+    /// Scores from the latest scored session (same as the Progress tab).
+    private func skillCards(best: (name: String, score: Int)) -> some View {
+        HStack(alignment: .top, spacing: 14) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(best?.name ?? "Top Skill")
+                Text(best.name)
                     .font(.system(size: 14))
                     .foregroundStyle(HomeColor.purple)
-                Text(best.map { "\($0.score)" } ?? "–")
+                Text("\(best.score)")
                     .font(.system(size: 24, weight: .bold))
                     .foregroundStyle(HomeColor.text)
-                HomeProgressBar(score: best?.score ?? 0, color: HomeColor.olive)
+                HomeProgressBar(score: best.score, color: HomeColor.olive)
             }
             .homeCard()
 
@@ -338,29 +251,10 @@ private extension View {
     }
 }
 
-private extension Session {
-    /// Average of the 4 skill scores (0-100) for a participant. Resolves per user so a
-    /// debate shows the viewer's own scores; nil when the session isn't scored for them.
-    func averageScore(for userID: String?) -> Int? {
-        guard let s = skillScore(for: userID) else { return nil }
-        return (s.content.score + s.engagement.score + s.clarity.score + s.confidence.score) / 4
-    }
-
-    /// "Tech · 12 min · 3/5"
-    func detailText(for userID: String?) -> String {
-        [
-            topic.map { "\($0)".capitalized },
-            durationSeconds.map { "\(max(1, Int($0) / 60)) min" },
-            averageScore(for: userID).map { "\(Int((Double($0) / 20).rounded()))/5" }
-        ]
-        .compactMap { $0 }
-        .joined(separator: " · ")
-    }
-}
-
 #Preview {
     NavigationStack {
         HomeView()
     }
     .environment(AuthManager())
 }
+

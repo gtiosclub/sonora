@@ -73,7 +73,7 @@ struct DrillDetailView: View {
             VStack(alignment: .leading, spacing: 18) {
                 DrillTopBar(title: "Your drill")
 
-                DrillBanner(mood: .happy, title: drill.title, message: session?.displayPrompt ?? prompt ?? "", badge: "2 min drill")
+                DrillBanner(mood: .happy, title: drill.title, message: session?.displayPrompt ?? prompt ?? "", badge: "\(DrillCatalog.skill(of: drill).rawValue) drill")
 
                 VStack(alignment: .leading, spacing: 10) {
                     Label("Coach's note", systemImage: drill.icon)
@@ -164,11 +164,14 @@ struct DrillDetailView: View {
         }) { request in
             DrillRecordingView(request: request) { outcome in
                 let initial = auth.currentUser?.username.first.map { String($0).uppercased() }
-                pendingFeedback = .make(from: outcome, userInitial: initial)
+                // This drill counts toward today's goal (one a day, see StreakService).
+                pendingFeedback = .make(from: outcome, userInitial: initial, dailyGoalCompleted: 1)
                 if let badge = outcome.newBadges.first {
                     unlockedBadge = badge
                     unlockedBadgeXP = outcome.xp
                 }
+                // The streak was saved to Firestore; reload the signed-in user so
+                // Home, Practice and Profile show the new streak.
                 Task { await auth.refreshCurrentUser() }
             }
         }

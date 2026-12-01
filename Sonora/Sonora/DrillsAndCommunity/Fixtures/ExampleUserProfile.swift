@@ -23,7 +23,5 @@ let exampleUserProfile = UserProfile(
     bio: "Sonora will win Demo Day!",
     totalSessions: 24,
     totalSpeakingSeconds: 12_600,   // 3.5h
-    masteredTopics: ["Conservacy", "Agriculture"],
-    challengingTopics: ["AI and Technology", "GMOs"],
     modes: ["Debate", "Presentation"]
 )

@@ -7,7 +7,7 @@
 
 import FirebaseFirestore
 
-/// Profile fields (full name, bio, topics, stats) live on the account document,
+/// Profile fields (full name, bio, stats) live on the account document,
 /// Users/{uid}, next to the fields `User` reads (username, email, streak).
 /// Field names don't clash, and username/email are shared by both.
 @MainActor
@@ -61,8 +61,6 @@ extension UserProfile {
             bio: data["bio"] as? String ?? "",
             totalSessions: data["totalSessions"] as? Int ?? 0,
             totalSpeakingSeconds: data["totalSpeakingSeconds"] as? Int ?? 0,
-            masteredTopics: data["masteredTopics"] as? [String] ?? [],
-            challengingTopics: data["challengingTopics"] as? [String] ?? [],
             modes: data["modes"] as? [String] ?? [],
             pronouns: data["pronouns"] as? String ?? "",
             totalDrills: data["totalDrills"] as? Int ?? 0

@@ -273,6 +273,6 @@ struct SpeakingProgressView: View {
 
 #Preview {
     NavigationStack {
-        SpeakingProgressView(viewModel: SpeakingProgressViewModel(), initials: "BB")
+        SpeakingProgressView(viewModel: SpeakingProgressViewModel(sessionScores: exampleSessionScores), initials: "BB")
     }
 }
