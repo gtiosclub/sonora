@@ -20,9 +20,14 @@ struct RecentSessionRow: View {
                 .frame(width: 44, height: 44)
                 .background(Color(hex: 0xF4F3FA), in: Circle())
             VStack(alignment: .leading, spacing: 4) {
-                Text("\(session.mode.homeTitle) · \(session.dayText)")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(HomeColor.purple)
+                HStack(spacing: 6) {
+                    Text("\(session.mode.homeTitle) · \(session.dayText)")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(HomeColor.purple)
+                    if let outcome = session.debateOutcome(for: userID) {
+                        DebateOutcomeBadge(outcome: outcome)
+                    }
+                }
                 Text(session.detailText(for: userID))
                     .font(.caption)
                     .foregroundStyle(HomeColor.inactive)

@@ -70,6 +70,10 @@ struct AnalysisReportStore {
         }
         guard !update.isEmpty else { return }
 
+        // Mirror the winner onto the session so history rows can show a win/loss badge
+        // without loading the full DebateReport. "" means tie/undecided.
+        update["debateWinnerUserID"] = report.winnerUserID ?? ""
+
         let ref = Firestore.firestore().collection("Sessions").document(sessionID)
         try await ref.updateData(update)
 

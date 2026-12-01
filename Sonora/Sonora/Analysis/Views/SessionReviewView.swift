@@ -40,7 +40,7 @@ struct SessionReviewView: View {
             transcript: model.transcript,
             report: model.report,
             videoURL: videoURL,
-            note: note
+            note: note,
             sessionID: sessionID,
             userID: userID
         )

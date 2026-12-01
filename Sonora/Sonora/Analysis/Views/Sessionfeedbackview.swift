@@ -274,7 +274,9 @@ struct SessionFeedbackView: View {
                     .frame(height: 52)
                     .padding(.vertical, 4)
             } else {
-                Text("Not enough history yet. Complete more sessions to see your trend.")
+                Text(feedback.isLoading
+                     ? "Charting your progress…"
+                     : "Not enough history yet. Complete more sessions to see your trend.")
                     .font(.system(size: 13))
                     .foregroundStyle(FeedbackColor.plumSecondary)
             }
@@ -285,6 +287,7 @@ struct SessionFeedbackView: View {
     }
 
     private var progressAccessibilityLabel: String {
+        if feedback.recentScores.count < 2, feedback.isLoading { return "Charting your progress" }
         guard feedback.recentScores.count >= 2 else { return "Not enough history yet" }
         let direction = feedback.progressChange >= 0 ? "up" : "down"
         return "Progress over last \(feedback.recentScores.count) sessions, \(direction) \(abs(feedback.progressChange)) percent"

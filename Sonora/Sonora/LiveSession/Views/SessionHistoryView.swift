@@ -97,9 +97,14 @@ struct SessionHistoryView: View {
                     .background(HomeColor.background, in: Circle())
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(session.mode.homeTitle)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(HomeColor.text)
+                    HStack(spacing: 6) {
+                        Text(session.mode.homeTitle)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(HomeColor.text)
+                        if let outcome = session.debateOutcome(for: auth.userID) {
+                            DebateOutcomeBadge(outcome: outcome)
+                        }
+                    }
                     Text(session.detailText(for: auth.userID))
                         .font(.caption)
                         .foregroundStyle(HomeColor.inactive)

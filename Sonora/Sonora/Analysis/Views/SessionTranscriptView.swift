@@ -43,6 +43,18 @@ struct SessionTranscriptView: View {
         selectedFindingIndex.flatMap { findings.indices.contains($0) ? findings[$0] : nil }
     }
 
+    /// The transcript line currently being played, so the transcript can follow along
+    /// with the video rather than only highlighting flagged-moment lines.
+    private var playingSegmentID: Int? {
+        segmentID(containing: playback.currentTime)
+    }
+
+    /// While the video plays, the highlight follows playback; when paused it stays on
+    /// whatever the user tapped (Transcript tab) or the selected moment (Moments tab).
+    private func highlightedSegment(fallback: Int?) -> Int? {
+        playback.isPlaying ? (playingSegmentID ?? fallback) : fallback
+    }
+
     private var transcriptDuration: TimeInterval {
         max(transcript.words.last?.end ?? 0, findings.map(\.start).max() ?? 0, 1)
     }
@@ -116,7 +128,7 @@ struct SessionTranscriptView: View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 10) {
                 FeedbackSectionTitle("Transcript")
-                transcriptPane(highlightedSegmentID: tappedSegmentID, flagged: nil)
+                transcriptPane(highlightedSegmentID: highlightedSegment(fallback: tappedSegmentID), flagged: nil)
             }
 
             VStack(alignment: .leading, spacing: 10) {
@@ -151,7 +163,8 @@ struct SessionTranscriptView: View {
                         trailing: selectedFinding.map { "Selected · \($0.start.asClock)" }
                     )
                     transcriptPane(
-                        highlightedSegmentID: selectedFinding.flatMap { segmentID(containing: $0.start) },
+                        highlightedSegmentID: highlightedSegment(
+                            fallback: selectedFinding.flatMap { segmentID(containing: $0.start) }),
                         flagged: selectedFinding
                     )
                 }

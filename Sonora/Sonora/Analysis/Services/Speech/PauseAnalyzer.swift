@@ -14,8 +14,10 @@ struct Pause: Hashable {
 }
 
 struct PauseAnalyzer {
-    /// Silence between two words at least this long counts as a pause.
-    var minimumPause: TimeInterval = 1.0
+    /// Silence between two words at least this long counts as a (long) pause worth
+    /// flagging. Set at 2s: shorter gaps are normal rhetorical pauses, so flagging them
+    /// just floods the feedback screen with moments that aren't actually problems.
+    var minimumPause: TimeInterval = 2.0
 
     /// Returns every gap between consecutive words that is at least `minimumPause` long.
     func findPauses(in words: [TranscriptWord]) -> [Pause] {
