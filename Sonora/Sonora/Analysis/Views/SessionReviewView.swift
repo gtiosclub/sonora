@@ -63,6 +63,8 @@ final class SessionReviewModel {
     private let analyzer = SessionAnalyzer()
     private let historyStore = SessionScoreHistoryStore()
     private let reportStore = AnalysisReportStore()
+    private let sessionReportStore = SessionReportStore()
+    private let transcriptStore = TranscriptStore()
 
     /// Past sessions' overall scores (oldest -> newest), fetched once to fill the
     /// Progress sparkline. Empty until loaded, or when there's no user / no history.
@@ -94,6 +96,13 @@ final class SessionReviewModel {
             historyOveralls = scores.map { Self.overall(of: $0, speechType: speechType) }
         }
 
+        // If this session has already been analyzed, reuse the stored result instead
+        // of re-running the pipelines — same scores every time, and no recompute.
+        if let sessionID, let stored = await loadStored(sessionID: sessionID) {
+            apply(stored, speechType: speechType)
+            return
+        }
+
         // Offline-safe scores first, so the screen isn't empty. Scoring is pure CPU,
         // so run it off the main actor to keep the transition smooth.
         if let savedTranscript {
@@ -122,11 +131,22 @@ final class SessionReviewModel {
         // document to update, so it's skipped for demo flows with no sessionID.
         if let sessionID, let userID {
             do {
+                // Lightweight scores + summary on the session (Home / Progress / Drills).
                 try await reportStore.save(result.report, sessionID: sessionID, userID: userID)
+                // Full report (findings, metrics, overall) so re-opening skips analysis.
+                try await sessionReportStore.save(result, sessionID: sessionID)
             } catch {
                 print("Saving analysis results failed: \(error.localizedDescription)")
             }
         }
+    }
+
+    /// Rebuilds a previously saved result from the stored report plus the cached
+    /// transcript, so a re-opened session shows instantly with identical scores.
+    private func loadStored(sessionID: String) async -> SessionAnalyzer.Result? {
+        guard let stored = try? await sessionReportStore.load(sessionID: sessionID) else { return nil }
+        let transcript = (try? await transcriptStore.load(sessionID: sessionID)) ?? Transcript(words: [])
+        return SessionAnalyzer.Result(transcript: transcript, report: stored.report, overall: stored.overall)
     }
 
     private func apply(_ result: SessionAnalyzer.Result, speechType: SpeechType) {
