@@ -24,19 +24,16 @@ struct BadgeDetailView: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            Text(badge.emoji)
-                .font(.system(size: 56))
-                .frame(width: 104, height: 104)
-                .background(Circle().fill(earned ? ProfilePalette.lavender.opacity(0.35)
-                                                 : Color(.secondarySystemBackground)))
-                .saturation(earned ? 1 : 0)
-                .opacity(earned ? 1 : 0.5)
+            BadgeMedallion(badge: badge, earned: earned, size: 120)
                 .padding(.top, 28)
 
             VStack(spacing: 6) {
                 Text(badge.name)
                     .font(.title2.weight(.bold))
                     .foregroundStyle(ProfilePalette.deepPlum)
+                Text("\(BadgeMetal(rank: badge.rank).name) · \(categoryName)")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(ProfilePalette.secondaryText)
                 Text(statusText)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(earned ? ProfilePalette.calmGreen : ProfilePalette.secondaryText)
@@ -111,6 +108,15 @@ struct BadgeDetailView: View {
         guard earned else { return "Not earned yet" }
         guard let earnedAt else { return "Earned" }
         return "Earned \(earnedAt.formatted(date: .long, time: .omitted))"
+    }
+
+    private var categoryName: String {
+        switch badge.category {
+        case .drills: "Drill badge"
+        case .sessions: "Session badge"
+        case .streak: "Streak badge"
+        case .weeklyWins: "Weekly win badge"
+        }
     }
 
     private var howToEarn: String {
