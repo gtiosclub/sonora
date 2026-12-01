@@ -85,22 +85,6 @@ struct LiveSessionView: View {
                         }
                         .disabled(isEnding)
                     }
-                    Spacer()
-                    Button(role: .destructive) {
-                        if hasEnoughToSave {
-                            Task { await wrapUp(markComplete: true) }
-                        } else {
-                            confirmLeaveEarly = true
-                        }
-                    } label: {
-                        Label("End session", systemImage: "phone.down.fill")
-                            .frame(maxWidth: .infinity)
-                            .padding()
-                            .background(Color.red)
-                            .foregroundStyle(.white)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                    }
-                    .disabled(isEnding)
                 }
             }
         }
@@ -154,11 +138,13 @@ struct LiveSessionView: View {
             if sessionListener == nil {
                 sessionListener = listenToSession(sessionId: session.id) { result in
                     guard case .success(let updated) = result else { return }
-                    if updated.status == .completed {
-                        Task { await wrapUp(markComplete: false) }
-                    } else if updated.status == .deleted {
-                        // The other person left before it counted.
-                        Task { await leaveEarly(markCancelled: false) }
+                    Task { @MainActor in
+                        live = updated   // <- this line was missing
+                        if updated.status == .completed {
+                            await wrapUp(markComplete: false)
+                        } else if updated.status == .deleted {
+                            await leaveEarly(markCancelled: false)
+                        }
                     }
                 }
             }
