@@ -15,7 +15,7 @@ struct RecentSessionRow: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            Tuxley(mood: TuxleyMood(score: session.averageScore(for: userID) ?? 70))
+            Tuxley(mood: TuxleyMood(score: session.overallScore(for: userID) ?? 70))
                 .padding(6)
                 .frame(width: 44, height: 44)
                 .background(Color(hex: 0xF4F3FA), in: Circle())
@@ -48,11 +48,11 @@ struct RecentSessionRow: View {
 // homeTitle and dayText live in Session+DisplayHelpers.swift. These versions take the
 // viewer's id, so a 1:1 session shows their own scores, not the other person's.
 extension Session {
-    /// Average of the 4 skill scores (0-100) for a participant. Resolves per user so a
-    /// debate shows the viewer's own scores; nil when the session isn't scored for them.
-    func averageScore(for userID: String?) -> Int? {
-        guard let s = skillScore(for: userID) else { return nil }
-        return (s.content.score + s.engagement.score + s.clarity.score + s.confidence.score) / 4
+    /// A participant's overall score (0-100) for this session, the same number its
+    /// feedback screen shows (`SessionScorer.overall`). Resolves per user so a debate
+    /// shows the viewer's own score; nil when the session isn't scored for them.
+    func overallScore(for userID: String?) -> Int? {
+        skillScore(for: userID).map { SessionScorer.overall(for: $0, speechType: mode.speechType) }
     }
 
     /// "Tech · 12 min · 3/5"
@@ -60,7 +60,7 @@ extension Session {
         [
             topic.map { "\($0)".capitalized },
             durationSeconds.map { "\(max(1, Int($0) / 60)) min" },
-            averageScore(for: userID).map { "\(Int((Double($0) / 20).rounded()))/5" }
+            overallScore(for: userID).map { "\(Int((Double($0) / 20).rounded()))/5" }
         ]
         .compactMap { $0 }
         .joined(separator: " · ")

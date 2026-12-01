@@ -146,8 +146,9 @@ final class SessionReviewModel {
     ) async {
         // Pull progress history first so the sparkline is populated on the first paint.
         if let userID {
-            let scores = (try? await historyStore.history(forUserID: userID)) ?? []
-            historyOveralls = scores.map { Self.overall(of: $0, speechType: speechType) }
+            // Each past session is scored with its own type, not this session's.
+            historyOveralls = ((try? await historyStore.overallHistory(forUserID: userID)) ?? [])
+                .map { Double($0.overall) }
         }
 
         // If this session has already been analyzed, reuse the stored result instead
@@ -302,13 +303,7 @@ final class SessionReviewModel {
     /// The history doesn't store each session's type, so past sessions are weighted
     /// with the current session's type.
     static func overall(of score: SessionSkillScore, speechType: SpeechType) -> Double {
-        let scores = SessionScores(
-            engagement: score.engagement.score,
-            confidence: score.confidence.score,
-            clarity: score.clarity.score,
-            content: score.content.score > 0 ? score.content.score : nil
-        )
-        return Double(SessionScorer.overall(for: scores, speechType: speechType))
+        Double(SessionScorer.overall(for: score, speechType: speechType))
     }
 }
 

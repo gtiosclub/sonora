@@ -129,7 +129,6 @@ struct EditProfileView: View {
                       let data = try? await item.loadTransferable(type: Data.self),
                       let image = UIImage(data: data) else { return }
                 profilePhoto = image
-                // Shown everywhere on this phone at once; uploaded so friends see it too.
                 isUploadingPhoto = true
                 defer { isUploadingPhoto = false }
                 do {
