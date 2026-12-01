@@ -41,7 +41,12 @@ final class FriendRequestsViewModel: ObservableObject {
     }
 
     func accept(_ user: FriendSummary) async {
-        await perform { try await self.service.acceptRequest(from: user.id); self.incoming.removeAll { $0.id == user.id } }
+        // Accepting also deletes any request you'd sent them, so drop them from Outgoing too.
+        await perform {
+            try await self.service.acceptRequest(from: user.id)
+            self.incoming.removeAll { $0.id == user.id }
+            self.outgoing.removeAll { $0.id == user.id }
+        }
     }
 
     func decline(_ user: FriendSummary) async {

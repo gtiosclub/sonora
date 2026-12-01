@@ -5,7 +5,6 @@
 //  Created by Sruthi Vangavolu on 11/12/26.
 //
 
-import FirebaseFirestore
 import Observation
 
 @MainActor
@@ -14,13 +13,18 @@ final class HomeViewModel {
     private(set) var progress: UserProgress?
     private(set) var skillProfile: SkillProfile?
     private(set) var recentSession: Session?
+    /// Completed sessions, counted from the same list Past sessions shows.
+    private(set) var completedSessionCount: Int?
 
     func load(userId: String) async {
         async let progress = try? UserProgressService.fetch(for: userId)
         // Old SkillProfile docs may not decode; fall back to the sign-up defaults (same as UserProgressService)
         async let skillProfile = (try? SkillProfileService.fetch(for: userId)) ?? SkillProfile.makeNew(userId: userId)
-        async let recentSession = try? Self.fetchRecentSession(userId: userId)
-        (self.progress, self.skillProfile, self.recentSession) = await (progress, skillProfile, recentSession)
+        async let completed = try? SessionHistoryService.fetchCompletedSessions(userID: userId)
+        let sessions = await completed
+        (self.progress, self.skillProfile) = await (progress, skillProfile)
+        self.recentSession = sessions?.first          // newest first
+        self.completedSessionCount = sessions?.count
     }
 
     private var allSkills: [(name: String, score: Int)] {
@@ -37,19 +41,5 @@ final class HomeViewModel {
     /// The two lowest-scoring skills, for the "Skills" card
     var weakestSkills: [(name: String, score: Int)] {
         Array(allSkills.sorted { $0.1 < $1.1 }.prefix(2))
-    }
-
-    /// The user's latest completed session
-    private static func fetchRecentSession(userId: String) async throws -> Session? {
-        let snapshot = try await Firestore.firestore().collection("Sessions")
-            .whereField("participants", arrayContains: userId)
-            .getDocuments()
-        // Use the tolerant decoder: live sessions store `videos` as a map, which the
-        // strict `data(as: Session.self)` can't decode (the model types it as an array),
-        // so strict decoding silently dropped every completed live session here.
-        return snapshot.documents
-            .compactMap { try? decodeSession($0) }
-            .filter { $0.status == .completed }
-            .max { ($0.startTime ?? $0.createdAt) < ($1.startTime ?? $1.createdAt) }
     }
 }

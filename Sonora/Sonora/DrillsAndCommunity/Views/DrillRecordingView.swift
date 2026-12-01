@@ -1,320 +1,465 @@
+//
+//  DrillRecordingView.swift
+//  Sonora
+//
+//  Records the user's response to a drill, analyzes it, and only then completes the
+//  drill (saves it with the transcript and score, awards XP and streak).
+//  Flow: ready -> recording -> review (re-record or submit) -> analyzing -> done.
+//
+
 import SwiftUI
-@preconcurrency import AVFoundation
+import AVFoundation
+
+/// What the recording screen needs to know about the drill on screen. Taken when the
+/// recorder opens, so the drill can't change while the user is answering it.
+struct DrillRecordingRequest: Identifiable {
+    /// New for each opening of the recorder (a retry gets a fresh recorder).
+    let id = UUID()
+    let mode: Session.Mode
+    let kind: any DrillKind
+    let prompt: String
+    let coachNote: String
+    let sourceSession: Session?
+    let responseMode: DrillResponseMode
+}
 
 struct DrillRecordingView: View {
-    let drill: any DrillKind
-    let drillText: String
-    let prompt: String
-    let mode: Session.Mode
-    let session: Session?
+    let request: DrillRecordingRequest
+    /// Called with the saved drill once the response was analyzed and the drill completed.
+    var onComplete: (DrillCompletionService.Outcome) -> Void
 
     @Environment(AuthManager.self) private var auth
     @Environment(\.dismiss) private var dismiss
-    @State private var recorder = DrillCameraRecorder()
-    @State private var timeRemaining = 120
-    @State private var isRecording = false
-    @State private var outcome: DrillCompletionService.Outcome?
-    @State private var leveledUp: XPLevel?
-    @State private var error: String?
-    @State private var permissionDenied = false
+    @State private var model: DrillRecordingModel
+    @State private var confirmDiscard = false
 
-    private var timeString: String {
-        let m = timeRemaining / 60
-        let s = timeRemaining % 60
-        return String(format: "%d:%02d", m, s)
+    init(request: DrillRecordingRequest, onComplete: @escaping (DrillCompletionService.Outcome) -> Void) {
+        self.request = request
+        self.onComplete = onComplete
+        _model = State(initialValue: DrillRecordingModel(responseMode: request.responseMode))
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            if let outcome {
-                completionView(outcome)
-            } else if permissionDenied {
-                permissionDeniedView
-            } else {
-                recordingView
-            }
-        }
-        .background(Color.black.ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
-        .task {
-            let granted = await AgoraManager.requestPermissions()
-            guard granted else { permissionDenied = true; return }
-            recorder.configure()
-            await recorder.startRunning()
-            recorder.startRecording()
-            isRecording = true
-        }
-        .task(id: isRecording) {
-            guard isRecording else { return }
-            while isRecording && timeRemaining > 0 {
-                try? await Task.sleep(for: .seconds(1))
-                guard isRecording else { return }
-                timeRemaining -= 1
-            }
-            if isRecording { await finishDrill() }
-        }
-        .onDisappear {
-            recorder.stopRunning()
-            if outcome != nil { recorder.cleanup() }
-        }
-    }
-
-    // MARK: - Recording
-
-    private var recordingView: some View {
-        ZStack {
-            CameraPreview(session: recorder.session)
-                .ignoresSafeArea()
-
-            VStack {
-                HStack {
-                    BackButton()
-                    Spacer()
-                    recordingPill
-                    Spacer()
-                    Color.clear.frame(width: 44, height: 44)
-                }
-                .padding(.horizontal, 16)
-
-                Spacer()
-
-                promptOverlay
-
-                Button {
-                    Task { await finishDrill() }
-                } label: {
-                    Label("I'm done", systemImage: "checkmark.circle.fill")
-                }
-                .buttonStyle(DrillPrimaryButtonStyle())
-                .padding(.horizontal, 20)
-                .padding(.bottom, 20)
-            }
-        }
-    }
-
-    private var recordingPill: some View {
-        HStack(spacing: 8) {
-            Circle()
-                .fill(Color.red)
-                .frame(width: 10, height: 10)
-            Text(timeString)
-                .font(.system(size: 16, weight: .bold, design: .rounded))
-                .foregroundStyle(.white)
-                .contentTransition(.numericText())
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(.black.opacity(0.5), in: Capsule())
-    }
-
-    private var promptOverlay: some View {
-        VStack(spacing: 6) {
-            Text(drill.title)
-                .font(.system(size: 15, weight: .bold))
-            Text(prompt.isEmpty ? drillText : prompt)
-                .font(.system(size: 13))
-                .multilineTextAlignment(.center)
-                .lineLimit(3)
-        }
-        .foregroundStyle(.white)
-        .padding(14)
-        .frame(maxWidth: .infinity)
-        .background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 16))
-        .padding(.horizontal, 20)
-        .padding(.bottom, 12)
-    }
-
-    // MARK: - Permission denied
-
-    private var permissionDeniedView: some View {
-        VStack(spacing: 16) {
-            DrillTopBar(title: "Recording")
-            Spacer()
-            Image(systemName: "video.slash")
-                .font(.system(size: 48))
-                .foregroundStyle(HomeColor.inactive)
-            Text("Camera and microphone access are required to record drills.")
-                .font(.subheadline)
-                .foregroundStyle(HomeColor.text)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 32)
-            Button("Open Settings") {
-                if let url = URL(string: UIApplication.openSettingsURLString) {
-                    UIApplication.shared.open(url)
-                }
-            }
-            .buttonStyle(DrillPrimaryButtonStyle())
-            .padding(.horizontal, 20)
-            Spacer()
-        }
-        .background(HomeColor.background.ignoresSafeArea())
-    }
-
-    // MARK: - Completion
-
-    private func completionView(_ outcome: DrillCompletionService.Outcome) -> some View {
-        VStack(spacing: 24) {
-            DrillTopBar(title: "Drill complete")
-
-            Spacer()
-
-            Tuxley(mood: .happy)
-                .frame(width: 100, height: 120)
-
-            VStack(spacing: 8) {
-                Text("Nice work!")
-                    .font(.system(size: 24, weight: .bold))
-                    .foregroundStyle(HomeColor.purple)
-
-                HStack(spacing: 16) {
-                    statBadge("\u{26A1} +\(outcome.xp) XP", HomeColor.lavender)
-                    statBadge("\u{1F525} \(outcome.streak.streak) day streak", HomeColor.yellow)
-                }
-
-                if let leveledUp {
-                    Text("Level up! Tier \(leveledUp.tier) \u{00B7} Level \(leveledUp.level)")
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(HomeColor.olive)
-                }
-
-                if outcome.streak.usedFreeze {
-                    Text("A streak freeze saved your streak!")
-                        .font(.caption)
-                        .foregroundStyle(HomeColor.orange)
-                }
-            }
-
-            Spacer()
-
-            Button { dismiss() } label: {
-                Text("Done")
-            }
-            .buttonStyle(DrillPrimaryButtonStyle())
-
-            if let error {
-                Text(error).font(.footnote).foregroundStyle(.red)
-            }
+        VStack(spacing: 18) {
+            topBar
+            taskCard
+            stage
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            statusLine
+            controls
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
         .background(HomeColor.background.ignoresSafeArea())
+        .task { await model.prepare() }
+        .onDisappear { model.tearDown() }
+        .confirmationDialog("Discard this recording?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+            Button("Discard", role: .destructive) { close() }
+        } message: {
+            Text("Your drill won't be saved.")
+        }
+        .interactiveDismissDisabled(model.hasRecording || model.isBusy)
     }
 
-    private func statBadge(_ text: String, _ color: Color) -> some View {
-        Text(text)
-            .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(HomeColor.text)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(color, in: Capsule())
+    // MARK: - Pieces
+
+    private var topBar: some View {
+        SonoraTopBar(title: request.kind.title) {
+            Button {
+                if model.hasRecording { confirmDiscard = true } else { close() }
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(ProfilePalette.deepPlum)
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Close")
+            .disabled(model.isSaving)
+        } trailing: {
+            Color.clear.frame(width: 44, height: 44)
+        }
     }
 
-    // MARK: - Finish
+    private var taskCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Your task", systemImage: request.kind.icon)
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(HomeColor.purple)
+            Text(request.kind.instruction)
+                .font(.system(size: 15))
+                .foregroundStyle(HomeColor.text)
+                .fixedSize(horizontal: false, vertical: true)
+            if !request.prompt.isEmpty {
+                Text(request.prompt)
+                    .font(.system(size: 13))
+                    .foregroundStyle(HomeColor.inactive)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .drillCard()
+    }
 
-    private func finishDrill() async {
-        guard isRecording else { return }
-        isRecording = false
-        let duration = Double(120 - timeRemaining)
-        _ = await recorder.stopRecording()
-        guard let userId = auth.userID else { return }
+    @ViewBuilder
+    private var stage: some View {
+        if request.responseMode == .video, let camera = model.camera, model.cameraReady {
+            CameraPreview(session: camera.session)
+                .clipShape(RoundedRectangle(cornerRadius: 22))
+                .overlay(alignment: .topLeading) {
+                    if model.isRecording { recordingBadge.padding(12) }
+                }
+        } else {
+            TimelineView(.animation(minimumInterval: 0.05, paused: !model.isRecording)) { _ in
+                let level = model.isRecording ? model.audioLevel : 0
+                ZStack {
+                    Circle()
+                        .fill(HomeColor.lavender.opacity(0.35))
+                        .frame(width: 150 + 90 * level, height: 150 + 90 * level)
+                    Circle()
+                        .fill(model.isRecording ? Color(hex: 0xE2553A) : HomeColor.purple)
+                        .frame(width: 120, height: 120)
+                    Image(systemName: model.isRecording ? "waveform" : "mic.fill")
+                        .font(.system(size: 42, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+                .animation(.easeOut(duration: 0.1), value: level)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
 
-        do {
-            let result = try await DrillCompletionService.complete(
-                userId: userId,
-                mode: mode,
-                kind: drill,
-                prompt: prompt,
-                coachNote: drillText,
-                sourceSession: session,
-                duration: duration
-            )
-            outcome = result
+    private var recordingBadge: some View {
+        HStack(spacing: 6) {
+            Circle().fill(.red).frame(width: 8, height: 8)
+            Text("REC").font(.caption.weight(.bold)).foregroundStyle(.white)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(.black.opacity(0.5), in: Capsule())
+    }
 
-            await auth.refreshCurrentUser()
-
-            if let totalXP = try? await XPService.fetchXP(for: userId) {
-                let oldLevel = XPService.level(for: totalXP - result.xp)
-                let newLevel = XPService.level(for: totalXP)
-                if newLevel.tier > oldLevel.tier || newLevel.level > oldLevel.level {
-                    leveledUp = newLevel
+    /// Timer while recording, otherwise the current hint, progress step or error.
+    private var statusLine: some View {
+        TimelineView(.periodic(from: .now, by: 0.25)) { context in
+            Group {
+                switch model.phase {
+                case .preparing:
+                    Text("Getting ready…")
+                case .ready:
+                    Text("Speak for at least \(DrillRecordingModel.minimumSeconds) seconds, up to \(DrillRecordingModel.maximumSeconds / 60) minutes.")
+                case .recording(let start):
+                    let elapsed = context.date.timeIntervalSince(start)
+                    Text("\(elapsed.asClock) / \(Double(DrillRecordingModel.maximumSeconds).asClock)")
+                        .monospacedDigit()
+                        .font(.system(size: 22, weight: .bold))
+                        .foregroundStyle(HomeColor.text)
+                case .recorded(_, let seconds):
+                    Text("Recorded \(seconds.asClock). Submit it for feedback, or record again.")
+                case .analyzing(let step):
+                    HStack(spacing: 8) {
+                        ProgressView().tint(HomeColor.purple)
+                        Text(step)
+                    }
+                case .failed(let message):
+                    Text(message).foregroundStyle(Color(hex: 0xB4581F))
                 }
             }
-        } catch {
-            self.error = "Failed to save drill: \(error.localizedDescription)"
-            isRecording = true
+            .font(.subheadline)
+            .foregroundStyle(HomeColor.inactive)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    @ViewBuilder
+    private var controls: some View {
+        switch model.phase {
+        case .preparing, .analyzing:
+            Button("Start recording") {}
+                .buttonStyle(DrillPrimaryButtonStyle())
+                .disabled(true)
+        case .ready:
+            Button {
+                Task { await model.startRecording() }
+            } label: {
+                Label("Start recording", systemImage: "record.circle")
+            }
+            .buttonStyle(DrillPrimaryButtonStyle())
+        case .recording:
+            Button {
+                Task { await model.stopRecording() }
+            } label: {
+                Label("Stop", systemImage: "stop.fill")
+            }
+            .buttonStyle(DrillPrimaryButtonStyle())
+        case .recorded:
+            VStack(spacing: 12) {
+                Button {
+                    Task { await submit() }
+                } label: {
+                    Label("Submit for feedback", systemImage: "paperplane.fill")
+                }
+                .buttonStyle(DrillPrimaryButtonStyle())
+                rerecordButton
+            }
+        case .failed:
+            VStack(spacing: 12) {
+                if model.canRetryAnalysis {
+                    Button {
+                        Task { await submit() }
+                    } label: {
+                        Label("Try again", systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(DrillPrimaryButtonStyle())
+                    rerecordButton
+                } else {
+                    Button {
+                        Task { await model.reset() }
+                    } label: {
+                        Label("Record again", systemImage: "record.circle")
+                    }
+                    .buttonStyle(DrillPrimaryButtonStyle())
+                }
+            }
+        }
+    }
+
+    private var rerecordButton: some View {
+        Button("Record again") { Task { await model.reset() } }
+            .font(.system(size: 15, weight: .bold))
+            .foregroundStyle(HomeColor.purple)
+    }
+
+    // MARK: - Actions
+
+    private func submit() async {
+        guard let userId = auth.userID else { return }
+        if let outcome = await model.submit(userId: userId, request: request) {
+            onComplete(outcome)
+            close()
+        }
+    }
+
+    private func close() {
+        model.tearDown()
+        dismiss()
     }
 }
 
-// MARK: - Camera recorder
+// MARK: - Model
 
-final class DrillCameraRecorder: NSObject, AVCaptureFileOutputRecordingDelegate, @unchecked Sendable {
-    let session = AVCaptureSession()
-    private let movieOutput = AVCaptureMovieFileOutput()
-    nonisolated(unsafe) private var continuation: CheckedContinuation<URL?, Never>?
-    private(set) var recordedURL: URL?
-
-    func configure() {
-        session.beginConfiguration()
-        session.sessionPreset = .medium
-
-        if let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front),
-           let input = try? AVCaptureDeviceInput(device: camera),
-           session.canAddInput(input) {
-            session.addInput(input)
-        }
-
-        if let mic = AVCaptureDevice.default(for: .audio),
-           let input = try? AVCaptureDeviceInput(device: mic),
-           session.canAddInput(input) {
-            session.addInput(input)
-        }
-
-        if session.canAddOutput(movieOutput) {
-            session.addOutput(movieOutput)
-        }
-
-        session.commitConfiguration()
+@MainActor
+@Observable
+final class DrillRecordingModel {
+    enum Phase: Equatable {
+        case preparing
+        case ready
+        case recording(started: Date)
+        case recorded(URL, seconds: Double)
+        case analyzing(String)
+        case failed(String)
     }
 
-    func startRunning() async {
-        await withCheckedContinuation { cont in
-            DispatchQueue.global(qos: .userInitiated).async { [session] in
-                session.startRunning()
-                cont.resume()
+    static let minimumSeconds = 10
+    static let maximumSeconds = 120
+    /// Fewer words than this and the response is treated as not spoken.
+    static let minimumWords = 8
+
+    private(set) var phase: Phase = .preparing
+    private(set) var cameraReady = false
+    private(set) var canRetryAnalysis = false
+
+    let responseMode: DrillResponseMode
+    private(set) var camera: DrillCameraRecorder?
+    private let audio = DrillAudioRecorder()
+    /// The last finished recording, kept so a failed analysis can be retried.
+    private var recording: (url: URL, seconds: Double)?
+    /// Where the current recording was uploaded, so retrying a failed save doesn't
+    /// upload it again.
+    private var uploadedPath: String?
+    private var autoStop: Task<Void, Never>?
+
+    init(responseMode: DrillResponseMode) {
+        self.responseMode = responseMode
+        if responseMode == .video { camera = DrillCameraRecorder() }
+    }
+
+    var isRecording: Bool { if case .recording = phase { true } else { false } }
+    var hasRecording: Bool { isRecording || recording != nil }
+    var isBusy: Bool { if case .analyzing = phase { true } else { false } }
+    var isSaving: Bool { isBusy }
+    var audioLevel: Double { audio.level }
+
+    func prepare() async {
+        guard phase == .preparing else { return }
+        if let camera {
+            do {
+                try await camera.prepare()
+                cameraReady = true
+            } catch {
+                phase = .failed(error.localizedDescription)
+                return
             }
         }
+        phase = .ready
     }
 
-    func startRecording() {
-        guard session.isRunning else { return }
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("drill-\(UUID().uuidString).mp4")
-        recordedURL = url
-        movieOutput.startRecording(to: url, recordingDelegate: self)
-    }
-
-    func stopRecording() async -> URL? {
-        guard movieOutput.isRecording else { return recordedURL }
-        let url = await withCheckedContinuation { cont in
-            self.continuation = cont
-            movieOutput.stopRecording()
+    func startRecording() async {
+        do {
+            if let camera {
+                camera.startRecording()
+            } else {
+                try await audio.start()
+            }
+            let started = Date()
+            phase = .recording(started: started)
+            autoStop = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(Self.maximumSeconds))
+                guard !Task.isCancelled else { return }
+                await self?.stopRecording()
+            }
+        } catch {
+            phase = .failed(error.localizedDescription)
         }
-        return url ?? recordedURL
     }
 
-    func stopRunning() {
-        Task.detached { [session] in session.stopRunning() }
+    func stopRecording() async {
+        guard case .recording(let started) = phase else { return }
+        autoStop?.cancel()
+        let seconds = Date().timeIntervalSince(started)
+
+        let url: URL?
+        if let camera {
+            url = try? await camera.stopRecording()
+        } else {
+            url = audio.stop()
+        }
+        guard let url else {
+            phase = .failed("The recording didn't save. Try again.")
+            return
+        }
+        guard seconds >= Double(Self.minimumSeconds) else {
+            try? FileManager.default.removeItem(at: url)
+            canRetryAnalysis = false
+            phase = .failed("That was only \(Int(seconds)) seconds. Record at least \(Self.minimumSeconds) seconds to complete the drill.")
+            return
+        }
+        recording = (url, seconds)
+        uploadedPath = nil
+        phase = .recorded(url, seconds: seconds)
     }
 
-    func cleanup() {
-        if let url = recordedURL { try? FileManager.default.removeItem(at: url) }
+    /// Throws away the current recording and goes back to ready.
+    func reset() async {
+        if let url = recording?.url { try? FileManager.default.removeItem(at: url) }
+        recording = nil
+        uploadedPath = nil
+        canRetryAnalysis = false
+        if camera != nil, !cameraReady {
+            phase = .preparing
+            await prepare()
+        } else {
+            phase = .ready
+        }
     }
 
-    nonisolated func fileOutput(_ output: AVCaptureFileOutput, didFinishRecordingTo url: URL,
-                                from connections: [AVCaptureConnection], error: (any Error)?) {
-        continuation?.resume(returning: error == nil ? url : nil)
-        continuation = nil
+    /// Analyzes the recording and, if it holds a real spoken response, completes the
+    /// drill. Returns nil (and shows why) if it couldn't.
+    func submit(userId: String, request: DrillRecordingRequest) async -> DrillCompletionService.Outcome? {
+        guard let recording else { return nil }
+        canRetryAnalysis = false
+        phase = .analyzing("Listening to your response…")
+
+        let result: SessionAnalyzer.Result
+        do {
+            result = try await SessionAnalyzer().analyze(videoURL: recording.url,
+                                                         speechType: request.mode.speechType)
+        } catch {
+            canRetryAnalysis = true
+            phase = .failed("Couldn't analyze your response: \(error.localizedDescription)")
+            return nil
+        }
+
+        let words = result.transcript.words
+        guard words.count >= Self.minimumWords else {
+            phase = .failed("We couldn't hear enough of a response. Speak clearly for the whole drill and try again.")
+            return nil
+        }
+
+        // Keep the recording so it can be replayed in Past drills and posted.
+        // Best-effort: the drill still saves if the upload fails.
+        if uploadedPath == nil {
+            phase = .analyzing("Saving your recording…")
+            let ext = recording.url.pathExtension.isEmpty ? "m4a" : recording.url.pathExtension
+            let path = "drills/\(userId)/\(UUID().uuidString).\(ext)"
+            do {
+                try await RecordingUploader.upload(file: recording.url, path: path)
+                uploadedPath = path
+            } catch {
+                print("Drill recording upload failed: \(error)")
+            }
+        }
+
+        phase = .analyzing("Saving your drill…")
+        let scores = result.report.scores
+        let target = request.sourceSession?.sessionSkillScore?.weakest
+        let skillScore = target.flatMap { Self.score(named: $0.name, in: scores) } ?? result.overall
+        let improvement = target.map { skillScore - $0.score } ?? 0
+
+        do {
+            let outcome = try await DrillCompletionService.complete(
+                userId: userId,
+                mode: request.mode,
+                kind: request.kind,
+                prompt: request.prompt,
+                coachNote: request.coachNote,
+                sourceSession: request.sourceSession,
+                duration: recording.seconds,
+                transcript: words.map(\.text).joined(separator: " "),
+                results: Self.resultsText(scores, overall: result.overall, summary: result.report.summary),
+                skillScore: skillScore,
+                improvement: improvement,
+                recordingPath: uploadedPath,
+                recordingIsVideo: camera != nil
+            )
+            try? FileManager.default.removeItem(at: recording.url)
+            self.recording = nil
+            uploadedPath = nil
+            return outcome
+        } catch {
+            canRetryAnalysis = true
+            phase = .failed("Couldn't save your drill: \(error.localizedDescription)")
+            return nil
+        }
+    }
+
+    func tearDown() {
+        autoStop?.cancel()
+        if isRecording { audio.discard() }
+        camera?.shutDown()
+    }
+
+    // MARK: Helpers
+
+    /// The response's score on one skill ("Content", "Clarity", "Confidence", "Engagement").
+    private static func score(named name: String, in scores: SessionScores) -> Int? {
+        switch name.lowercased() {
+        case "content": scores.content
+        case "clarity": scores.clarity
+        case "confidence": scores.confidence
+        case "engagement", "engaging": scores.engagement
+        default: nil
+        }
+    }
+
+    /// "Overall 78 · Clarity 80 · Confidence 74 · Engaging 70 · Content 82", then the summary.
+    private static func resultsText(_ scores: SessionScores, overall: Int, summary: String) -> String {
+        var parts = ["Overall \(overall)", "Clarity \(scores.clarity)",
+                     "Confidence \(scores.confidence)", "Engaging \(scores.engagement)"]
+        if let content = scores.content { parts.append("Content \(content)") }
+        let line = parts.joined(separator: " · ")
+        let summary = summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        return summary.isEmpty ? line : "\(line)\n\n\(summary)"
     }
 }
 
@@ -323,26 +468,18 @@ final class DrillCameraRecorder: NSObject, AVCaptureFileOutputRecordingDelegate,
 struct CameraPreview: UIViewRepresentable {
     let session: AVCaptureSession
 
-    func makeUIView(context: Context) -> CameraPreviewUIView {
-        CameraPreviewUIView(session: session)
+    final class PreviewView: UIView {
+        override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
+        var previewLayer: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
     }
 
-    func updateUIView(_ uiView: CameraPreviewUIView, context: Context) {}
-}
-
-final class CameraPreviewUIView: UIView {
-    init(session: AVCaptureSession) {
-        super.init(frame: .zero)
-        backgroundColor = .black
-        let preview = AVCaptureVideoPreviewLayer(session: session)
-        preview.videoGravity = .resizeAspectFill
-        layer.addSublayer(preview)
+    func makeUIView(context: Context) -> PreviewView {
+        let view = PreviewView()
+        view.backgroundColor = .black
+        view.previewLayer.session = session
+        view.previewLayer.videoGravity = .resizeAspectFill
+        return view
     }
 
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        (layer.sublayers?.first as? AVCaptureVideoPreviewLayer)?.frame = bounds
-    }
+    func updateUIView(_ uiView: PreviewView, context: Context) {}
 }

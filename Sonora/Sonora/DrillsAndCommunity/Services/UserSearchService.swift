@@ -32,12 +32,14 @@ final class UserSearchService {
     private lazy var db = Firestore.firestore()
 
     func findUser(username: String) async throws -> FoundUser? {
-        let cleaned = username.hasPrefix("@") ? String(username.dropFirst()) : username
+        let trimmed = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleaned = trimmed.hasPrefix("@") ? String(trimmed.dropFirst()) : trimmed
         return try await findUser(key: Self.usernameKey, fallbackField: Self.usernameField, value: cleaned)
     }
 
     func findUser(email: String) async throws -> FoundUser? {
-        try await findUser(key: Self.emailKey, fallbackField: Self.emailField, value: email)
+        try await findUser(key: Self.emailKey, fallbackField: Self.emailField,
+                           value: email.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     /// Matches the phone number as onboarding stores it (digits and a leading "+").
@@ -58,18 +60,26 @@ final class UserSearchService {
         return makeUser(id: doc.documentID, data: data)
     }
 
+    /// Case-insensitive: matches the lowercase search key first. Accounts that don't
+    /// have the key yet (it's backfilled at their next sign-in) are matched on the
+    /// original field in its common spellings: as typed, lower, UPPER and Capitalized.
     private func findUser(key: String, fallbackField: String, value: String) async throws -> FoundUser? {
+        guard !value.isEmpty else { return nil }
         let lowered = value.lowercased()
         let snapshot = try await db.collection(Self.collectionName)
             .whereField(key, isEqualTo: lowered)
             .limit(to: 1)
             .getDocuments()
         if let user = makeFoundUser(from: snapshot) { return user }
+
+        let spellings = Array(Set([value, lowered, value.uppercased(), lowered.capitalized]))
         let fallback = try await db.collection(Self.collectionName)
-            .whereField(fallbackField, isEqualTo: value)
-            .limit(to: 1)
+            .whereField(fallbackField, in: spellings)
             .getDocuments()
-        return makeFoundUser(from: fallback)
+        // `in` can match several spellings; prefer the one typed, then any exact-ignoring-case match.
+        let doc = fallback.documents.first { ($0.data()[fallbackField] as? String) == value }
+            ?? fallback.documents.first { ($0.data()[fallbackField] as? String)?.lowercased() == lowered }
+        return doc.map { makeUser(id: $0.documentID, data: $0.data()) }
     }
 
     private func makeFoundUser(from snapshot: QuerySnapshot) -> FoundUser? {

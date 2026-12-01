@@ -31,12 +31,17 @@ struct LiveSessionView: View {
     // Live copy of the session doc (turnIndex / turnStartedAt change during the call)
     @State private var live: Session?
     @State private var joinedAt = Date()   // fallback clock if turnStartedAt isn't set yet
-
+    @State private var partnerJoinedAt: Date?
+    @State private var confirmLeaveEarly = false
+    
     private var current: Session { live ?? session }
     private var turns: [SessionTurn] { SessionStructure.turns(for: session.mode) }
     private var turnIndex: Int { min(max(current.turnIndex ?? 0, 0), turns.count - 1) }
     private var turnStartedAt: Date { current.turnStartedAt ?? current.startTime ?? joinedAt }
     private var mySide: SessionSide { SessionStructure.side(for: currentUserId, in: current) }
+    /// When the partner first showed up in the call. The session only counts once
+    /// you've both been on it for `minimumSeconds`.
+    private static let minimumSeconds: TimeInterval = 30
 
     private var channelName: String {
         "sonora-\(session.id)"
@@ -80,17 +85,46 @@ struct LiveSessionView: View {
                         }
                         .disabled(isEnding)
                     }
-                    .padding()
+                    Spacer()
+                    Button(role: .destructive) {
+                        if hasEnoughToSave {
+                            Task { await wrapUp(markComplete: true) }
+                        } else {
+                            confirmLeaveEarly = true
+                        }
+                    } label: {
+                        Label("End session", systemImage: "phone.down.fill")
+                            .frame(maxWidth: .infinity)
+                            .padding()
+                            .background(Color.red)
+                            .foregroundStyle(.white)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+                    .disabled(isEnding)
                 }
             }
         }
         .navigationTitle("Session")
         .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: agoraManager.remoteUID) { _, uid in
+            if uid != nil, partnerJoinedAt == nil { partnerJoinedAt = Date() }
+        }
+        .confirmationDialog("Leave without finishing?", isPresented: $confirmLeaveEarly,
+                            titleVisibility: .visible) {
+            Button("Leave session", role: .destructive) { Task { await leaveEarly() } }
+            Button("Keep practicing", role: .cancel) {}
+        } message: {
+            Text(partnerJoinedAt == nil
+                 ? "\(opponentName) hasn't joined yet, so there's nothing to analyze. This session won't be saved."
+                 : "Sessions need at least \(Int(Self.minimumSeconds)) seconds of practice to be analyzed. This one won't be saved.")
+        }
+        // Rate the opponent, then show the analysis.
         .sheet(isPresented: $showFeedback, onDismiss: { showAnalysis = true }) {
             OpponentFeedbackSheet(
                 sessionId: session.id,
                 raterId: currentUserId,
                 opponentName: opponentName,
+                mode: session.mode,
                 onFinish: { showFeedback = false }
             )
             .interactiveDismissDisabled()
@@ -120,11 +154,11 @@ struct LiveSessionView: View {
             if sessionListener == nil {
                 sessionListener = listenToSession(sessionId: session.id) { result in
                     guard case .success(let updated) = result else { return }
-                    Task { @MainActor in
-                        live = updated
-                        if updated.status == .completed {
-                            await wrapUp(markComplete: false)
-                        }
+                    if updated.status == .completed {
+                        Task { await wrapUp(markComplete: false) }
+                    } else if updated.status == .deleted {
+                        // The other person left before it counted.
+                        Task { await leaveEarly(markCancelled: false) }
                     }
                 }
             }
@@ -203,6 +237,30 @@ struct LiveSessionView: View {
                                                        opponentID: opponentID,
                                                        mode: mode) }
         presentFeedback()
+    }
+
+    /// Both of you were in the call long enough for it to count as a session.
+    private var hasEnoughToSave: Bool {
+        guard let partnerJoinedAt else { return false }
+        return Date().timeIntervalSince(partnerJoinedAt) >= Self.minimumSeconds
+    }
+
+    /// Leaves a session that never really happened: nothing is uploaded, it isn't
+    /// counted as completed, and no opponent rating is asked for.
+    private func leaveEarly(markCancelled: Bool = true) async {
+        guard !isEnding else { return }
+        isEnding = true
+        let files = await agoraManager.stopRecording()
+        [files.local, files.remote].compactMap { $0 }
+            .forEach { try? FileManager.default.removeItem(at: $0) }
+        agoraManager.leaveChannel()
+        sessionListener?.remove()
+        sessionListener = nil
+        if markCancelled {
+            try? await Firestore.firestore().collection("Sessions").document(session.id)
+                .updateData(["status": Session.Status.deleted.rawValue])
+        }
+        dismiss()
     }
 
     private func presentFeedback() {

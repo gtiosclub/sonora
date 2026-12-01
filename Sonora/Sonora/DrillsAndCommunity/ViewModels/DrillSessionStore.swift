@@ -5,36 +5,85 @@
 //  Created by Eshaan Dixit on 11/28/26.
 //
 
-import FirebaseFirestore
+import Foundation
 
 /// Loads the real sessions drills are generated from.
 enum DrillSessionStore {
-    /// The user's most recent completed sessions in `mode` that the analysis
-    /// pipeline has finished with: they need a summary and this user's own
-    /// skill scores, since the drill writer works from both.
+    /// The user's completed sessions in `mode`, newest first, from the same history
+    /// Past sessions shows. See `recentSessions(userId:limit:)`.
     static func recentAnalyzedSessions(
         userId: String,
         mode: Session.Mode,
-        limit: Int = 5
+        limit: Int = 10
     ) async throws -> [Session] {
-        // Same single-field query as HomeViewModel, so no composite index is
-        // needed; the rest is filtered on the device.
-        let snapshot = try await Firestore.firestore().collection("Sessions")
-            .whereField("participants", arrayContains: userId)
-            .getDocuments()
+        try await recentSessions(userId: userId, modes: [mode], limitPerMode: limit)
+    }
 
-        let sessions = snapshot.documents
-            .compactMap { try? $0.data(as: Session.self) }
-            .filter { session in
-                session.mode == mode
-                    && session.status == .completed
-                    && !(session.summary ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    // Scores are stored once per session, so skip ones that
-                    // belong to the other participant.
-                    && session.sessionSkillScore?.userId == userId
+    /// The user's completed sessions in `modes`, newest first, at most `limitPerMode`
+    /// of each mode.
+    ///
+    /// Each session carries this user's own scores and summary: the ones saved on the
+    /// session when they're this user's, otherwise the user's Feedback document (in a
+    /// 1:1 session the session document can hold the other person's). A session that
+    /// hasn't been analyzed for this user is still listed, with no scores, so the list
+    /// matches the user's history; the drill then works from its prompt.
+    static func recentSessions(
+        userId: String,
+        modes: [Session.Mode] = DrillCatalog.modes,
+        limitPerMode: Int = 10
+    ) async throws -> [Session] {
+        let all = try await SessionHistoryService.fetchCompletedSessions(userID: userId)
+        var perMode: [Session.Mode: Int] = [:]
+        let picked = all.filter { session in
+            guard modes.contains(session.mode), perMode[session.mode, default: 0] < limitPerMode else {
+                return false
             }
-            .sorted { ($0.startTime ?? $0.createdAt) > ($1.startTime ?? $1.createdAt) }
+            perMode[session.mode, default: 0] += 1
+            return true
+        }
 
-        return Array(sessions.prefix(limit))
+        // Only sessions without this user's scores or summary on the document need
+        // their Feedback document.
+        let missing = picked
+            .filter { $0.ownSkillScore(for: userId) == nil || !hasText($0.summary) }
+            .map(\.id)
+        let reports: [String: AnalysisReport] = await withTaskGroup(
+            of: (String, AnalysisReport?).self
+        ) { group in
+            for sessionID in missing {
+                group.addTask {
+                    let report = try? await SessionFeedbackService.fetchFeedback(
+                        sessionID: sessionID, userID: userId)
+                    return (sessionID, report)
+                }
+            }
+            var found: [String: AnalysisReport] = [:]
+            for await (id, report) in group { found[id] = report }
+            return found
+        }
+
+        let mapper = SessionScoreMapper()
+        return picked.map { original in
+            var session = original
+            let report = reports[session.id]
+            if let own = session.ownSkillScore(for: userId) {
+                session.sessionSkillScore = own
+                if !hasText(session.summary), let report, hasText(report.summary) {
+                    session.summary = report.summary
+                }
+            } else if let report {
+                session.sessionSkillScore = mapper.make(from: report.scores, sessionID: session.id, userID: userId)
+                session.summary = hasText(report.summary) ? report.summary : nil
+            } else {
+                // Not analyzed for this user: don't show the other person's results.
+                session.sessionSkillScore = nil
+                session.summary = nil
+            }
+            return session
+        }
+    }
+
+    private static func hasText(_ text: String?) -> Bool {
+        !(text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 }

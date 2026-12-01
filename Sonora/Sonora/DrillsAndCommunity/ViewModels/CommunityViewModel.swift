@@ -77,12 +77,18 @@ final class CommunityViewModel {
         }
     }
 
+    /// Removes the post straight away; puts it back if deleting fails.
     func delete(_ post: Post) async {
+        guard let index = feed.firstIndex(where: { $0.id == post.id }) else { return }
+        feed.remove(at: index)
         do {
             try await postService.deletePost(id: post.id)
-            feed.removeAll { $0.id == post.id }
+        } catch PostError.notFound {
+            // Already gone (e.g. deleted on another device): nothing to undo.
         } catch {
-            errorMessage = "Couldn't delete the post. Try again."
+            print("Deleting post \(post.id) failed: \(error)")
+            feed.insert(post, at: min(index, feed.count))
+            errorMessage = "Couldn't delete the post. \(error.localizedDescription)"
         }
     }
 

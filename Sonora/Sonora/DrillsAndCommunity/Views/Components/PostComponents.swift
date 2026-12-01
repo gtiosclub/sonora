@@ -57,23 +57,38 @@ struct PostCard: View {
     var onCheer: () -> Void
     var onComment: () -> Void
     var onDelete: () -> Void
+    /// Opens the author's profile from their avatar or name. Nil = not tappable.
+    var onAuthorTap: (() -> Void)? = nil
+
+    @State private var confirmDelete = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
-                InitialsAvatar(name: post.authorName)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("\(Text(isMine ? "You" : post.authorName).fontWeight(.semibold)) \(post.kind.action)")
-                        .font(.system(size: 15))
-                        .foregroundStyle(HomeColor.text)
-                    Text(timeAgo(post.date))
-                        .font(.caption)
-                        .foregroundStyle(HomeColor.inactive)
+                Button { onAuthorTap?() } label: {
+                    HStack(alignment: .top, spacing: 12) {
+                        InitialsAvatar(name: post.authorName)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(Text(isMine ? "You" : post.authorName).fontWeight(.semibold)) \(post.kind.action)")
+                                .font(.system(size: 15))
+                                .foregroundStyle(HomeColor.text)
+                                .multilineTextAlignment(.leading)
+                            Text(timeAgo(post.date))
+                                .font(.caption)
+                                .foregroundStyle(HomeColor.inactive)
+                        }
+                    }
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .disabled(onAuthorTap == nil)
+                .accessibilityHint(onAuthorTap == nil ? "" : "Opens \(post.authorName)'s profile")
                 Spacer(minLength: 0)
                 if isMine {
                     Menu {
-                        Button("Delete post", systemImage: "trash", role: .destructive, action: onDelete)
+                        Button("Delete post", systemImage: "trash", role: .destructive) {
+                            confirmDelete = true
+                        }
                     } label: {
                         Image(systemName: "ellipsis")
                             .foregroundStyle(HomeColor.inactive)
@@ -99,6 +114,10 @@ struct PostCard: View {
                     .background(HomeColor.yellow, in: Capsule())
             }
 
+            if let path = post.recordingPath {
+                DrillRecordingPlayer(path: path, isVideo: post.recordingIsVideo ?? false)
+            }
+
             HStack(spacing: 8) {
                 Button(action: onCheer) {
                     Label("Cheer · \(post.cheers.count)", systemImage: isCheered ? "hands.clap.fill" : "hands.clap")
@@ -122,6 +141,11 @@ struct PostCard: View {
             .buttonStyle(.plain)
         }
         .drillCard()
+        .confirmationDialog("Delete this post?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete", role: .destructive, action: onDelete)
+        } message: {
+            Text("This removes the post and its comments.")
+        }
     }
 }
 
@@ -132,6 +156,19 @@ struct PostCard: View {
 /// nil (previews, Developer tools) = post sections are hidden.
 extension EnvironmentValues {
     @Entry var postService: (any PostServicing)? = nil
+    /// The app's friendship service (set in MainTabView), used when opening someone's profile.
+    @Entry var friendshipService: (any FriendshipServicing)? = nil
+}
+
+/// Someone's profile, opened from the leaderboard or a post.
+struct UserProfileDestination: View {
+    let userId: String
+    @Environment(\.friendshipService) private var friendshipService
+
+    var body: some View {
+        OtherUserProfileView(viewModel: OtherUserProfileViewModel(
+            userId: userId, service: friendshipService ?? FriendshipService()))
+    }
 }
 
 // MARK: - A user's posts on their profile
@@ -171,7 +208,7 @@ struct UserPostsSection: View {
                                 isCheered: auth.userID.map { post.cheers.contains($0) } ?? false,
                                 onCheer: { Task { await toggleCheer(post, service: postService) } },
                                 onComment: { commentsPost = post },
-                                onDelete: {}
+                                onDelete: { Task { await delete(post, service: postService) } }
                             )
                         }
                     }
@@ -203,6 +240,20 @@ struct UserPostsSection: View {
             failed = posts.isEmpty
         }
         isLoading = false
+    }
+
+    /// Removes the post straight away; puts it back if deleting fails.
+    private func delete(_ post: Post, service: any PostServicing) async {
+        guard let index = posts.firstIndex(where: { $0.id == post.id }) else { return }
+        posts.remove(at: index)
+        do {
+            try await service.deletePost(id: post.id)
+        } catch PostError.notFound {
+            // Already gone.
+        } catch {
+            print("Deleting post \(post.id) failed: \(error)")
+            posts.insert(post, at: min(index, posts.count))
+        }
     }
 
     /// Updates the count straight away, then saves; undone if saving fails.

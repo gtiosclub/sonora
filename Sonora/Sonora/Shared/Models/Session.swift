@@ -28,7 +28,9 @@ struct Session: Identifiable, Codable, Equatable {
     var scores: [Int]? //analysis subteams scores
     
     var video: String?               // merged file with both partner's video / audio
-    var videos: [String: String]? // each user's video, keyed by userID (storage path)
+    /// Each participant's own clip: userID -> storage path. RecordingFinisher writes
+    /// these as `videos.{uid}`, which Firestore stores as a map, not an array.
+    var videos: [String: String]?
     var transcript: String? // transcript of the video
     
     var roles: [String: String]?

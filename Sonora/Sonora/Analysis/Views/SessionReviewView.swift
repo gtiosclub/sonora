@@ -62,7 +62,6 @@ final class SessionReviewModel {
     private var started = false
     private let analyzer = SessionAnalyzer()
     private let historyStore = SessionScoreHistoryStore()
-    private let reportStore = AnalysisReportStore()
     private let sessionReportStore = SessionReportStore()
     private let transcriptStore = TranscriptStore()
 
@@ -130,14 +129,24 @@ final class SessionReviewModel {
         // failure shouldn't disrupt the already-shown results. Needs a real session
         // document to update, so it's skipped for demo flows with no sessionID.
         if let sessionID, let userID {
+            // Full report (findings, metrics, overall) so re-opening skips analysis.
             do {
-                // Lightweight scores + summary on the session (Home / Progress / Drills).
-                try await reportStore.save(result.report, sessionID: sessionID, userID: userID)
-                // Full report (findings, metrics, overall) so re-opening skips analysis.
                 try await sessionReportStore.save(result, sessionID: sessionID)
             } catch {
-                print("Saving analysis results failed: \(error.localizedDescription)")
+                print("Saving the full analysis report failed: \(error.localizedDescription)")
             }
+            await Self.persist(result.report, sessionID: sessionID, userID: userID)
+        }
+    }
+
+    /// Saves a finished analysis onto the session and counts the session for the
+    /// user (completed sessions, XP, badges; safe to repeat). Best-effort: failures
+    /// are only logged.
+    static func persist(_ report: AnalysisReport, sessionID: String, userID: String) async {
+        do {
+            try await AnalysisReportStore().save(report, sessionID: sessionID, userID: userID)
+        } catch {
+            print("Saving analysis results failed: \(error.localizedDescription)")
         }
     }
 
@@ -159,7 +168,12 @@ final class SessionReviewModel {
     /// vs the previous session. Returns nil when there's nothing to compare against,
     /// so `make` falls back to its flat placeholder.
     private func trend(currentOverall: Int) -> SessionFeedback.ProgressTrend? {
-        let series = historyOveralls + [Double(currentOverall)]
+        Self.trend(history: historyOveralls, currentOverall: currentOverall)
+    }
+
+    /// The sparkline series: past overalls (oldest -> newest) plus this session's.
+    static func trend(history: [Double], currentOverall: Int) -> SessionFeedback.ProgressTrend? {
+        let series = history + [Double(currentOverall)]
         guard series.count >= 2 else { return nil }
 
         let recent = Array(series.suffix(7))
@@ -180,7 +194,7 @@ final class SessionReviewModel {
     /// is treated as "not scored" and left out instead of dragging the overall down.
     /// The history doesn't store each session's type, so past sessions are weighted
     /// with the current session's type.
-    private static func overall(of score: SessionSkillScore, speechType: SpeechType) -> Double {
+    static func overall(of score: SessionSkillScore, speechType: SpeechType) -> Double {
         let scores = SessionScores(
             engagement: score.engagement.score,
             confidence: score.confidence.score,

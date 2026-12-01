@@ -10,22 +10,47 @@ import FirebaseFirestore
 
 struct AnalysisReportStore {
 
-    /// Writes the mapped SessionSkillScore and the summary onto the existing Session document,
-    /// then awards XP and checks achievements for the user.
+    /// Saves one participant's analysis.
+    ///
+    /// - Always writes the scores and summary to `Sessions/{id}/Feedback/{userID}`, the
+    ///   per-user record Past sessions and the heatmap read (merged, so the opponent
+    ///   rating saved in the same document is kept).
+    /// - Also writes `sessionSkillScore` and `summary` onto the Session document (what
+    ///   Drills reads), unless the other participant's scores are already there: that
+    ///   field holds one user's scores, so it isn't overwritten with someone else's.
+    /// - Counts the session for the user (completed sessions, XP, badges).
+    ///
     /// Throws if the session document doesn't exist.
     func save(_ report: AnalysisReport, sessionID: String, userID: String) async throws {
         let skillScore = SessionScoreMapper().make(from: report.scores, sessionID: sessionID, userID: userID)
         let encoded = try Firestore.Encoder().encode(skillScore)
 
         let ref = Firestore.firestore().collection("Sessions").document(sessionID)
+
+        var feedback: [String: Any] = [
+            "engagement": report.scores.engagement,
+            "confidence": report.scores.confidence,
+            "clarity": report.scores.clarity,
+            "summary": report.summary,
+            "analyzedAt": FieldValue.serverTimestamp()
+        ]
+        feedback["content"] = report.scores.content ?? FieldValue.delete()
+        try await ref.collection("Feedback").document(userID).setData(feedback, merge: true)
+
+        // Counts the session for this user (completed sessions, XP, badges), whoever's
+        // scores end up on the session document. Idempotent: the countedFor marker
+        // prevents double-counting.
+        try await UserProgressService.recordSessionCompletion(
+            sessionID: sessionID, userId: userID, scores: skillScore
+        )
+
+        let existingOwner = try await ref.getDocument()
+            .get("sessionSkillScore.userId") as? String
+        guard existingOwner == nil || existingOwner == userID || existingOwner == "" else { return }
+
         try await ref.updateData([
             "sessionSkillScore": encoded,
             "summary": report.summary
         ])
-
-        // Idempotent: countedFor marker prevents double-counting.
-        try await UserProgressService.recordSessionCompletion(
-            sessionID: sessionID, userId: userID, scores: skillScore
-        )
     }
 }

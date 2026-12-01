@@ -43,6 +43,10 @@ struct Post: Identifiable, Equatable, Codable {
     var associatedDrillId: String?
     var associatedSessionId: String?
     var associatedBadgeID: String?
+    /// A drill recording shared with the post (a RecordingUploader path), if any.
+    var recordingPath: String? = nil
+    /// true = video, false = audio only.
+    var recordingIsVideo: Bool? = nil
 }
 
 struct Comment: Identifiable, Equatable, Codable {

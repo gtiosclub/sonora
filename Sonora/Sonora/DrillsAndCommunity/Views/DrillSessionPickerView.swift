@@ -8,15 +8,22 @@ import SwiftUI
 /// Opened after picking a drill in the library: choose which past session the drill
 /// is based on, or do it without one (the drill's practice prompt).
 struct DrillSessionPickerView: View {
+    @Environment(AuthManager.self) private var auth
+    @Environment(\.dismiss) private var dismiss
+
     /// The drill picked in the library, with its practice prompt.
     let starter: StarterDrill
     /// Solo drills "Get a different drill" cycles through when no session is chosen.
     let alternatives: [StarterDrill]
-    /// The user's analyzed sessions in the drill's mode, newest first.
-    let sessions: [Session]
+    /// The user's completed sessions in the drill's mode, newest first. Starts with
+    /// what the library passed in, then reloads from session history each time the
+    /// screen appears, so a session finished since then shows up.
+    @State private var sessions: [Session]
 
     /// nil = no session (use the practice prompt).
     @State private var selectedSessionId: String?
+    /// Set once the user taps a row, so a reload doesn't change their choice.
+    @State private var userPicked = false
     @State private var isGenerating = false
     @State private var generated: DrillPrompt?
     @State private var showDrill = false
@@ -24,7 +31,7 @@ struct DrillSessionPickerView: View {
     init(starter: StarterDrill, alternatives: [StarterDrill], sessions: [Session]) {
         self.starter = starter
         self.alternatives = alternatives
-        self.sessions = sessions
+        _sessions = State(initialValue: sessions)
         _selectedSessionId = State(initialValue: sessions.first?.id)
     }
 
@@ -46,7 +53,7 @@ struct DrillSessionPickerView: View {
                     DrillSectionHeader("Base it on")
 
                     if sessions.isEmpty {
-                        Text("No analyzed \(starter.mode.title.lowercased())s yet.")
+                        Text("No \(starter.mode.title.lowercased())s in your history yet.")
                             .font(.caption)
                             .foregroundStyle(HomeColor.inactive)
                     }
@@ -54,6 +61,7 @@ struct DrillSessionPickerView: View {
                     ForEach(sessions) { session in
                         Button {
                             selectedSessionId = session.id
+                            userPicked = true
                         } label: {
                             SessionRow(session: session, isSelected: session.id == selectedSessionId)
                         }
@@ -62,6 +70,7 @@ struct DrillSessionPickerView: View {
 
                     Button {
                         selectedSessionId = nil
+                        userPicked = true
                     } label: {
                         noSessionRow
                     }
@@ -88,13 +97,15 @@ struct DrillSessionPickerView: View {
         }
         .background(HomeColor.background.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
+        .task { await reloadSessions() }
         .navigationDestination(isPresented: $showDrill) {
             if let session = selectedSession, let generated {
                 DrillDetailView(
                     session: session,
                     responseMode: .audio,
                     drill: generated.drill,
-                    drillText: generated.drillContext
+                    drillText: generated.drillContext,
+                    onBackToLibrary: { dismiss() }
                 )
             } else {
                 DrillDetailView(
@@ -103,7 +114,8 @@ struct DrillSessionPickerView: View {
                     alternatives: alternatives,
                     responseMode: .audio,
                     drill: starter.drill,
-                    drillText: starter.coachNote
+                    drillText: starter.coachNote,
+                    onBackToLibrary: { dismiss() }
                 )
             }
         }
@@ -131,6 +143,20 @@ struct DrillSessionPickerView: View {
             Spacer(minLength: 0)
         }
         .drillCard(selected: isSelected)
+    }
+
+    /// Reloads this mode's sessions from the user's history.
+    private func reloadSessions() async {
+        guard let userId = auth.userID,
+              let latest = try? await DrillSessionStore.recentAnalyzedSessions(userId: userId, mode: starter.mode)
+        else { return }
+        sessions = latest
+        if !userPicked {
+            // Default to the newest session.
+            selectedSessionId = latest.first?.id
+        } else if let id = selectedSessionId, !latest.contains(where: { $0.id == id }) {
+            selectedSessionId = latest.first?.id
+        }
     }
 
     private func getDrill() async {

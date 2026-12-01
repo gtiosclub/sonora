@@ -16,8 +16,11 @@ enum DrillCompletionService {
 
     /// - Parameters:
     ///   - sourceSession: the session the drill was made from; nil for a starter drill.
-    ///   - improvement: how much the drilled skill improved. 0 until drill responses are
-    ///     recorded and scored.
+    ///   - transcript: what the user said in their recorded response.
+    ///   - results: a short summary of how the response scored.
+    ///   - skillScore: the drilled skill's score on the response (0...100).
+    ///   - improvement: how much the drilled skill improved vs the source session.
+    ///   - recordingPath: where the recorded response was uploaded, if it was.
     static func complete(
         userId: String,
         mode: Session.Mode,
@@ -26,20 +29,28 @@ enum DrillCompletionService {
         coachNote: String,
         sourceSession: Session?,
         duration: Double = 0,
+        transcript: String = "",
+        results: String = "",
+        skillScore: Int? = nil,
         improvement: Int = 0,
+        recordingPath: String? = nil,
+        recordingIsVideo: Bool? = nil,
         date: Date = Date()
     ) async throws -> Outcome {
+        var skill = targetSkill(from: sourceSession)
+        if let skillScore { skill.score = skillScore }
+
         let drill = Drill(
             id: UUID().uuidString,
             userId: userId,
-            transcript: "",
+            transcript: transcript,
             summary: coachNote,
             mode: mode,
             date: date,
             duration: duration,
             successCriteria: kind.instruction,
-            results: "",
-            skill: targetSkill(from: sourceSession),
+            results: results,
+            skill: skill,
             subSkill: kind.title,
             improvement: improvement,
             difficulty: sourceSession == nil ? "starter" : "standard",
@@ -47,7 +58,9 @@ enum DrillCompletionService {
             topic: sourceSession?.topic,
             prompt: prompt,
             taskType: kind as? DrillTaskType,
-            drillKind: kind.rawValue
+            drillKind: kind.rawValue,
+            recordingPath: recordingPath,
+            recordingIsVideo: recordingPath == nil ? nil : recordingIsVideo
         )
 
         // Users/{uid}/Drills/{drillId}

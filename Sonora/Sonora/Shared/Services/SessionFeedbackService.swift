@@ -36,10 +36,20 @@ enum SessionFeedbackService {
         // Retrieve the four skill scores and summary.
         let data = snapshot.data() ?? [:]
 
+        // The same document also holds the rating a player gives their opponent
+        // (OpponentFeedbackService). That has no skill scores, so it isn't an analysis:
+        // return nil rather than a report of zeros.
+        guard let engagement = data["engagement"] as? Int,
+              let confidence = data["confidence"] as? Int,
+              let clarity = data["clarity"] as? Int
+        else {
+            return nil
+        }
+
         let scores = SessionScores(
-            engagement: data["engagement"] as? Int ?? 0,
-            confidence: data["confidence"] as? Int ?? 0,
-            clarity: data["clarity"] as? Int ?? 0,
+            engagement: engagement,
+            confidence: confidence,
+            clarity: clarity,
             content: data["content"] as? Int
         )
 
