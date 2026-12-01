@@ -55,14 +55,14 @@ final class ProfileViewModel: ObservableObject {
     var handle: String { "@\(profile.username)" }
     var initials: String { profile.initials }
     
-    /// Highest streak badge tier held (5, 10, 15...), 0 for none.
+    /// Highest streak badge tier ever earned (5, 10, 15...), 0 for none.
     @Published private(set) var streakTier = 0
 
     var allBadges: [AchievementDefinition] {
         AchievementCatalog.all + AchievementCatalog.streakBadges(heldTier: streakTier)
     }
-    /// Streak badges count as earned up to the tier the current streak reached
-    /// (one is held at a time, and it goes when the streak breaks).
+    /// Streak badges count as earned up to the highest tier ever reached
+    /// (they're kept for good, even after the streak breaks).
     func isEarned(_ badge: AchievementDefinition) -> Bool {
         badge.category == .streak ? badge.target <= streakTier : earnedIDs.contains(badge.id)
     }
@@ -144,8 +144,8 @@ final class ProfileViewModel: ObservableObject {
             streak = latest
         }
 
-        // Streak badge: bring it in line with the streak (catches up a missed sync),
-        // then read the one held.
+        // Streak badge: record a newly reached tier (catches up a missed sync),
+        // then read the highest one earned.
         do {
             try await StreakAchievementService.syncStreakAchievement(userId: profile.id, streak: streak)
         } catch {
@@ -153,7 +153,8 @@ final class ProfileViewModel: ObservableObject {
         }
         do {
             let held = try await StreakAchievementService.fetchStreakAchievement(userId: profile.id)
-            streakTier = held.flatMap(StreakAchievementService.streakAchievement(for:))?.target ?? 0
+            let heldTier = held.flatMap(StreakAchievementService.streakAchievement(for:))?.target ?? 0
+            streakTier = max(heldTier, StreakAchievementService.streakAchievement(for: streak)?.target ?? 0)
         } catch {
             // Couldn't read it: go by the streak itself.
             streakTier = StreakAchievementService.streakAchievement(for: streak)?.target ?? 0
