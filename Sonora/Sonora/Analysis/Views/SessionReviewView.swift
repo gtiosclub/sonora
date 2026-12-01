@@ -41,6 +41,8 @@ struct SessionReviewView: View {
             report: model.report,
             videoURL: videoURL,
             note: note
+            sessionID: sessionID,
+            userID: userID
         )
         .task {
             model.start(videoURL: videoURL, savedTranscript: savedTranscript,

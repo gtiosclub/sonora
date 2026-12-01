@@ -61,6 +61,11 @@ struct SessionFeedbackView: View {
     @State private var showTranscript = false
     /// Moment to open the transcript screen on (Moments tab). Nil = Transcript tab.
     @State private var openMoment: Finding?
+    
+    /// When both are set, the view checks for partner feedback about this user.
+    var sessionID: String? = nil
+    var userID: String? = nil
+    @State private var partnerFeedback: PartnerFeedback?
 
     var body: some View {
         ScrollView {
@@ -73,6 +78,9 @@ struct SessionFeedbackView: View {
                 overallCard
 
                 section("Skill breakdown") { skillCard }
+                if let partnerFeedback {
+                    section("Partner feedback") { PartnerFeedbackCard(feedback: partnerFeedback) }
+                }
                 section("Moments to review") { momentCard }
                 section("Progress") { progressCard }
                 if let actions { actions }
@@ -83,6 +91,10 @@ struct SessionFeedbackView: View {
         }
         .background(FeedbackColor.background.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
+        .task(id: sessionID) {
+            guard let sessionID, let userID else { return }
+            partnerFeedback = await PartnerFeedbackStore.latest(sessionID: sessionID, aboutUserID: userID)
+        }
         // Pinned above the home indicator; the scroll content insets itself.
         .safeAreaInset(edge: .bottom) {
             Button("Review Transcript") {
