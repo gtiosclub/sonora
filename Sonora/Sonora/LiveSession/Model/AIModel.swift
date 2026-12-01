@@ -42,6 +42,7 @@ final class AIOpponentViewModel {
     private var connector: WebRTCConnector?      // the live WebRTC link to OpenAI
     private var session: Core.Session?           // latest config from the server
     private var eventsTask: Task<Void, Never>?
+    private var connectionTask: Task<Void, Never>?
     var errorMessage: String?                    // surfaces any failure to the UI
 
     private(set) var isAISpeaking = false
@@ -61,6 +62,11 @@ final class AIOpponentViewModel {
     var onFinished: (() -> Void)?
 
     private var aiTurnTask: Task<Void, Never>?
+
+    /// The spoken transcript as plain data, for saving on the session document.
+    var transcriptRecords: [[String: String]] {
+        transcript.filter { !$0.text.isEmpty }.map { ["speaker": $0.isAI ? "ai" : "user", "text": $0.text] }
+    }
 
     var turn: SessionTurn { turns[turnIndex] }
     var isAITurn: Bool { turn.floor != userSide }
@@ -133,6 +139,8 @@ final class AIOpponentViewModel {
         aiTurnTask = nil
         eventsTask?.cancel()
         eventsTask = nil
+        connectionTask?.cancel()
+        connectionTask = nil
         connector?.disconnect()
         connector = nil
         isAISpeaking = false
@@ -161,6 +169,26 @@ final class AIOpponentViewModel {
                 }
             } catch {
                 self?.fail(error)
+                return
+            }
+            // The stream only ends on its own if the connection went away.
+            guard let self, !Task.isCancelled, self.status == .live else { return }
+            self.fail(URLError(.networkConnectionLost))
+        }
+
+        // The event stream stays open when the network drops, so also watch the
+        // data channel: gone for a few seconds mid-debate means the call is lost.
+        connectionTask = Task { [weak self] in
+            var downFor = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, !Task.isCancelled else { return }
+                guard self.status == .live else { continue }
+                downFor = connector.status == .disconnected ? downFor + 1 : 0
+                if downFor >= 4 {
+                    self.fail(URLError(.networkConnectionLost))
+                    return
+                }
             }
         }
     }
@@ -312,6 +340,7 @@ final class AIOpponentViewModel {
     }
 
     private func fail(_ error: Error) {
+        guard status == .live || status == .connecting else { return }
         let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         errorMessage = message
         status = .failed(message)

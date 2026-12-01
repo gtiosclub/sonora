@@ -20,10 +20,11 @@ Until step 4 is done, the app falls back to `OPENAI_API_KEY` in your local, giti
 - **OpenAI:** the key was shared in chat while this was being built. Create a new key at platform.openai.com, put it in Vercel (step 1.3), and revoke the old one.
 - **Deepgram:** a key was committed in `Secrets.plist` and deleted later (commit 9c1069c), but it's still readable in git history. Create a new key in Deepgram and revoke the old one.
 
-## 3. Tuxley art from Figma
-Export the penguin from the "AI Live Session Open Mouth" and "AI Live Session Closed Mouth"
-frames as PNGs (@2x and @3x). Add them to `Shared/Assets.xcassets` named **TuxleyMicOpen** and
-**TuxleyMicClosed**. The screen picks them up automatically. Until then it uses the existing Tuxley poses.
+## 3. Sharper Tuxley art (optional)
+The app now has `TuxleyMicOpen`, `TuxleyMicClosed` and `TuxleyNotes`, taken from the design export, but
+those PNGs are only 180×190 and look a little soft at the size the debate screen shows them.
+Re-export the "Mic check" and "Cram mode" Tuxley expressions at 3x (or as SVG) and replace the PNGs
+in `Shared/Assets.xcassets`. The names stay the same, so no code changes are needed.
 
 ## 4. Test on a real iPhone
 The simulator on the build machine has no camera or mic, so on a phone, check that:
