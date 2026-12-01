@@ -18,20 +18,17 @@ struct MatchFoundView: View {
     let session: Session
     let onSessionUpdate: (Session) -> Void
     
-    @State private var opponent: User?
+    @State private var opponentName: String?
     @State private var opponentSkills: SkillProfile?
     @State private var showOpponentProfile = false
     @State private var isLoadingOpponent = true
     @State private var opponentError: String?
-    
+
+    /// The other participant. Uses the signed-in user's id, which is there at once,
+    /// not `currentUser`, whose Firestore doc can still be loading.
     private var opponentID: String? {
-        guard let currentUserID = auth.currentUser?.id else {
-            return nil
-        }
-        
-        return session.participants.first { participantID in
-            participantID != currentUserID
-        }
+        guard let currentUserID = auth.userID else { return nil }
+        return session.participants.first { $0 != currentUserID }
     }
     var body: some View {
         AppLayout {
@@ -55,7 +52,7 @@ struct MatchFoundView: View {
                             Text(
                                 session.opponentType == .ai
                                 ? "AI Practice Partner"
-                                : opponent?.username ?? (
+                                : opponentName ?? (
                                     isLoadingOpponent ? "Loading opponent..." : "Opponent unavailable"
                                 )
                             )
@@ -194,22 +191,37 @@ struct MatchFoundView: View {
             sessionListener?.remove()
             sessionListener = nil
         }
-        .task {
+        // Keyed on the opponent's id so it runs again if that wasn't known at first.
+        .task(id: opponentID) {
             if session.opponentType == .human {
                 await loadOpponent()
             }
         }
         .sheet(isPresented: $showOpponentProfile) {
+            NavigationStack {
             ScrollView {
                 VStack(spacing: 20) {
                     Image(systemName: "person.crop.circle.fill")
                         .font(.system(size: 65))
                         .foregroundStyle(.gray)
-                    
-                    Text(opponent?.username ?? "Opponent")
+
+                    Text(opponentName ?? "Opponent")
                         .font(.title2)
                         .bold()
-                    
+
+                    if let opponentID {
+                        NavigationLink {
+                            UserProfileDestination(userId: opponentID)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text("See full profile")
+                                Image(systemName: "chevron.right")
+                            }
+                            .font(.subheadline)
+                            .fontWeight(.semibold)
+                        }
+                    }
+
                     Text("Speaking Skills")
                         .font(.headline)
                     if isLoadingOpponent {
@@ -244,6 +256,8 @@ struct MatchFoundView: View {
                 }
                 .padding(24)
                 .padding(.top, 20)
+            }
+            .toolbar(.hidden, for: .navigationBar)
             }
             .presentationDetents([.medium, .large])
         }
@@ -371,35 +385,45 @@ struct MatchFoundView: View {
         .clipShape(RoundedRectangle(cornerRadius: 12))
     }
     private func loadOpponent() async {
+        guard let opponentID = opponentID else {
+            // Not known yet; .task(id:) runs this again once it is.
+            return
+        }
+
         isLoadingOpponent = true
         opponentError = nil
-        opponent = nil
+        opponentName = nil
         opponentSkills = nil
-        
+
         defer {
             isLoadingOpponent = false
         }
-        
-        guard let opponentID = opponentID else {
-            opponentError = "Unable to identify your opponent."
-            return
-        }
-        
+
         do {
-            opponent = try await UserService.fetch(userID: opponentID)
-            
-            if opponent == nil {
+            // Read just the name fields rather than decoding a whole `User`, which
+            // fails on any account missing a field (older accounts often are).
+            let snapshot = try await Firestore.firestore()
+                .collection("Users").document(opponentID).getDocument()
+            guard let data = snapshot.data() else {
                 opponentError = "Opponent profile could not be found."
                 return
             }
-            
-            opponentSkills = try await SkillProfileService.fetch(for: opponentID)
-            
+            let fullName = (data["fullName"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+            let username = data["username"] as? String ?? ""
+            opponentName = fullName.isEmpty ? (username.isEmpty ? "Opponent" : username) : fullName
         } catch {
             opponentError = "Unable to load opponent information. Please try again."
             print("Failed to fetch opponent information: \(error)")
+            return
         }
-        
+
+        // Skills are extra: if they can't be read, the profile still shows.
+        do {
+            opponentSkills = try await SkillProfileService.fetch(for: opponentID)
+        } catch {
+            print("Failed to fetch opponent skills: \(error)")
+        }
+
     }
     
 }

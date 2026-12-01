@@ -90,12 +90,17 @@ final class AuthManager {
             user.checkStreak()
             user.lastLogin = Date()
             currentUser = user
+            // Backfills search keys for accounts made before they existed. Done first and
+            // on its own, so a failure below can't leave the account unsearchable.
+            do {
+                try await UserService.updateSearchKeys(for: user)
+            } catch {
+                print("Failed to update search keys: \(error.localizedDescription)")
+            }
             try await UserService.updateLastLogin(userID: userID, date: user.lastLogin)
             if user.streak != previousStreak {
                 try await UserService.updateStreak(userID: userID, streak: user.streak)
             }
-            // Backfills search keys for accounts made before they existed.
-            try await UserService.updateSearchKeys(for: user)
         } catch {
             print("Failed to load user: \(error.localizedDescription)")
         }

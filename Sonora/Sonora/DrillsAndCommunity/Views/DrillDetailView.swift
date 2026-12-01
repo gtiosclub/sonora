@@ -28,9 +28,11 @@ struct DrillDetailView: View {
     /// rawValues of every drill shown on this screen, so a new one is never a repeat.
     @State private var shownDrills: Set<String>
     @State private var isFindingAnother = false
-    @State private var showRecording = false
-    /// Completing the drill (saving it + awarding XP/streak).
-    @State private var isCompleting = false
+    /// Shows the recording screen. The drill is only completed from there, after a
+    /// real response was recorded and analyzed.
+    @State private var showRecorder = false
+    /// The finished drill's feedback, held until the recording screen has closed.
+    @State private var pendingFeedback: DrillFeedback?
     /// Set when a drill is finished; pushes the feedback screen.
     @State private var feedback: DrillFeedback?
 
@@ -104,24 +106,14 @@ struct DrillDetailView: View {
                             .foregroundStyle(SonoraColor.textSecondary)
                     }
 
-                    // Placeholder: drill recording/scoring isn't built yet, so this
-                    // finishes the drill (saves it, awards XP/streak) and shows the
-                    // feedback screen. Swap for the real recording flow when it lands.
+                    // Opens the recorder. The drill is saved (XP, streak) only after
+                    // the response is recorded and analyzed there.
                     Button {
-                        showRecording = true
-                        Task { await finishDrill() }
+                        showRecorder = true
                     } label: {
-                        if isCompleting {
-                            HStack(spacing: 8) {
-                                ProgressView().tint(.white)
-                                Text("Saving your drill…")
-                            }
-                        } else {
-                            Label("Start recording", systemImage: "record.circle")
-                        }
+                        Label("Start recording", systemImage: "record.circle")
                     }
                     .buttonStyle(DrillPrimaryButtonStyle())
-                    .disabled(isCompleting)
 
                     Button {
                         Task { await getDifferentDrill() }
@@ -146,14 +138,21 @@ struct DrillDetailView: View {
         }
         .background(HomeColor.background.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
-        .navigationDestination(isPresented: $showRecording) {
-            DrillRecordingView(
-                drill: drill,
-                drillText: drillText,
-                prompt: session?.displayPrompt ?? prompt ?? "",
-                mode: session?.mode ?? starterMode ?? .speech,
-                session: session
-            )
+        .fullScreenCover(isPresented: $showRecorder, onDismiss: {
+            // Push the feedback once the recorder is gone, not while it's closing.
+            if let pendingFeedback {
+                feedback = pendingFeedback
+                self.pendingFeedback = nil
+            }
+        }) {
+            DrillRecordingView(request: recordingRequest) { outcome in
+                let initial = auth.currentUser?.username.first.map { String($0).uppercased() }
+                pendingFeedback = .make(from: outcome, userInitial: initial)
+                // The streak was saved to Firestore; reload the signed-in user so
+                // Home, Practice and Profile show the new streak.
+                Task { await auth.refreshCurrentUser() }
+            }
+        }
         .navigationDestination(item: $feedback) { feedback in
             DrillFeedbackView(
                 feedback: feedback,
@@ -164,27 +163,16 @@ struct DrillDetailView: View {
         }
     }
 
-    /// Finishes the drill on screen: saves it, awards XP and advances the streak,
-    /// then shows the feedback screen. Delivery isn't scored yet, so `improvement`
-    /// stays 0 and the feedback screen shows its "not scored yet" state.
-    private func finishDrill() async {
-        guard let userId = auth.userID else { return }
-        isCompleting = true
-        defer { isCompleting = false }
-        do {
-            let outcome = try await DrillCompletionService.complete(
-                userId: userId,
-                mode: session?.mode ?? starterMode ?? .interview,
-                kind: drill,
-                prompt: session?.displayPrompt ?? prompt ?? "",
-                coachNote: drillText,
-                sourceSession: session
-            )
-            let initial = auth.currentUser?.username.first.map { String($0).uppercased() }
-            feedback = .make(from: outcome, userInitial: initial)
-        } catch {
-            print("Drill completion failed: \(error.localizedDescription)")
-        }
+    /// The drill on screen, for the recorder.
+    private var recordingRequest: DrillRecordingRequest {
+        DrillRecordingRequest(
+            mode: session?.mode ?? starterMode ?? .interview,
+            kind: drill,
+            prompt: session?.displayPrompt ?? prompt ?? "",
+            coachNote: drillText,
+            sourceSession: session,
+            responseMode: responseMode
+        )
     }
 
     private func getDifferentDrill() async {

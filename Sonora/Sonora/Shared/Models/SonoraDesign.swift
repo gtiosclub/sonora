@@ -196,14 +196,30 @@ struct ProfileSection<Content: View>: View {
 struct TopicPill: View {
     let text: String
     let color: Color
+    /// Shows an × that removes the topic. Nil = read-only (someone else's profile).
+    var onRemove: (() -> Void)? = nil
 
     var body: some View {
-        Text(text)
-            .font(.caption)
-            .foregroundStyle(ProfilePalette.primaryText)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(Capsule().fill(color))
+        HStack(spacing: 4) {
+            Text(text)
+                .font(.caption)
+                .foregroundStyle(ProfilePalette.primaryText)
+            if let onRemove {
+                Button(action: onRemove) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(ProfilePalette.secondaryText)
+                        .frame(width: 14, height: 14)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Remove \(text)")
+            }
+        }
+        .padding(.leading, 10)
+        .padding(.trailing, onRemove == nil ? 10 : 6)
+        .padding(.vertical, 5)
+        .background(Capsule().fill(color))
     }
 }
 
@@ -212,13 +228,15 @@ struct TopicCard: View {
     let items: [String]
     let chipColors: [Color]
     var onAdd: (() -> Void)? = nil
+    var onRemove: ((String) -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.caption.weight(.semibold))
             ChipFlowLayout(spacing: 6) {
                 ForEach(Array(items.enumerated()), id: \.offset) { index, item in
-                    TopicPill(text: item, color: chipColors[index % chipColors.count])
+                    TopicPill(text: item, color: chipColors[index % chipColors.count],
+                              onRemove: onRemove.map { remove in { remove(item) } })
                 }
                 if let onAdd {
                     Button(action: onAdd) {
@@ -282,6 +300,10 @@ struct ProfileBody<Action: View>: View {
     var onFriendsTapped: (() -> Void)? = nil
     var onAddMastered: (() -> Void)? = nil
     var onAddChallenging: (() -> Void)? = nil
+    var onRemoveMastered: ((String) -> Void)? = nil
+    var onRemoveChallenging: ((String) -> Void)? = nil
+    var onDrillsTapped: (() -> Void)? = nil
+    var onSessionsTapped: (() -> Void)? = nil
     var onViewProgress: (() -> Void)? = nil
     @ViewBuilder var action: Action
 
@@ -308,8 +330,8 @@ struct ProfileBody<Action: View>: View {
             }
 
             HStack(spacing: 0) {
-                StatColumn(title: "Drills", value: data.drills)
-                StatColumn(title: "Sessions", value: data.sessions)
+                StatColumn(title: "Drills", value: data.drills, action: onDrillsTapped)
+                StatColumn(title: "Sessions", value: data.sessions, action: onSessionsTapped)
                 StatColumn(title: "Friends", value: data.friends, action: onFriendsTapped)
             }
 
@@ -320,9 +342,11 @@ struct ProfileBody<Action: View>: View {
             ProfileSection(title: "Topic Progress:") {
                 HStack(alignment: .top, spacing: 10) {
                     TopicCard(title: "Mastered Topics:", items: data.mastered,
-                              chipColors: masteredColors, onAdd: onAddMastered)
+                              chipColors: masteredColors, onAdd: onAddMastered,
+                              onRemove: onRemoveMastered)
                     TopicCard(title: "Challenging Topics:", items: data.challenging,
-                              chipColors: [ProfilePalette.chipRose], onAdd: onAddChallenging)
+                              chipColors: [ProfilePalette.chipRose], onAdd: onAddChallenging,
+                              onRemove: onRemoveChallenging)
                 }
             }
 

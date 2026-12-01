@@ -46,17 +46,30 @@ final class PostService: PostServicing {
 
     func deletePost(id: String) async throws {
         guard let uid = currentUserId else { throw PostError.notSignedIn }
-        let ref = postsCollection.document(id)
-        let snapshot = try await ref.getDocument()
+        // Posts are saved under their own id, but fall back to matching the stored
+        // `id` field in case a document was created another way.
+        var snapshot = try await postsCollection.document(id).getDocument()
+        if !snapshot.exists,
+           let match = try await postsCollection.whereField("id", isEqualTo: id)
+            .limit(to: 1).getDocuments().documents.first {
+            snapshot = match
+        }
         guard snapshot.exists else { throw PostError.notFound }
         guard snapshot.get("userId") as? String == uid else { throw PostError.notAuthor }
+        let ref = snapshot.reference
 
-        // Firestore doesn't delete a document's sub-collections with it, so remove the comments too.
-        let comments = try await ref.collection("Comments").getDocuments()
-        let batch = db.batch()
-        comments.documents.forEach { batch.deleteDocument($0.reference) }
-        batch.deleteDocument(ref)
-        try await batch.commit()
+        // Firestore doesn't delete a document's sub-collections with it, so remove the
+        // comments too. Best-effort: a problem there shouldn't stop the post going.
+        if let comments = try? await ref.collection("Comments").getDocuments(),
+           !comments.documents.isEmpty {
+            for chunk in stride(from: 0, to: comments.documents.count, by: 450) {
+                let batch = db.batch()
+                comments.documents[chunk..<min(chunk + 450, comments.documents.count)]
+                    .forEach { batch.deleteDocument($0.reference) }
+                try? await batch.commit()
+            }
+        }
+        try await ref.delete()
     }
 
     // MARK: Reading
@@ -74,6 +87,21 @@ final class PostService: PostServicing {
             let snapshot = try await postsCollection.whereField("userId", in: chunk).getDocuments()
             result += snapshot.documents.compactMap { try? $0.data(as: Post.self) }
         }
+
+        // Posts shared with everyone show up for everyone, friends or not.
+        // Best-effort, so a problem here never hides your own and friends' posts.
+        do {
+            let publicPosts = try await postsCollection
+                .whereField("visibility", isEqualTo: PostVisibility.everyone.rawValue)
+                .getDocuments()
+            result += publicPosts.documents.compactMap { try? $0.data(as: Post.self) }
+        } catch {
+            print("Couldn't load public posts: \(error.localizedDescription)")
+        }
+
+        // A friend's public post comes back from both queries; keep one.
+        var seen = Set<String>()
+        result = result.filter { seen.insert($0.id).inserted }
         return Array(result.sorted(by: newestFirst).prefix(limit))
     }
 

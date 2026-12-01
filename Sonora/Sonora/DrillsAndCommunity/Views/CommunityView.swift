@@ -11,6 +11,8 @@ struct CommunityView: View {
     @State private var viewModel: CommunityViewModel
     @State private var showComposer = false
     @State private var commentsPost: Post?
+    /// Someone's profile opened from a post (nil = none open).
+    @State private var profileUserId: String?
 
     init(postService: any PostServicing) {
         _viewModel = State(initialValue: CommunityViewModel(postService: postService))
@@ -39,6 +41,7 @@ struct CommunityView: View {
         .refreshable {
             if let userId = auth.userID { await viewModel.load(userId: userId) }
         }
+        .navigationDestination(item: $profileUserId) { UserProfileDestination(userId: $0) }
         .sheet(isPresented: $showComposer) {
             NewPostView(postService: viewModel.postService) { viewModel.didPost($0) }
         }
@@ -83,7 +86,17 @@ struct CommunityView: View {
                 } else {
                     VStack(spacing: 4) {
                         ForEach(Array(viewModel.leaderboardRows.enumerated()), id: \.element.id) { index, entry in
-                            leaderboardRow(entry, colorIndex: index)
+                            if entry.userId == auth.userID {
+                                leaderboardRow(entry, colorIndex: index)
+                            } else {
+                                NavigationLink {
+                                    UserProfileDestination(userId: entry.userId)
+                                } label: {
+                                    leaderboardRow(entry, colorIndex: index)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityHint("Opens \(entry.username)'s profile")
+                            }
                         }
                         if viewModel.leaderboard?.entries.count ?? 0 <= 1 {
                             Text("Add friends to see how you stack up.")
@@ -118,11 +131,17 @@ struct CommunityView: View {
                     .opacity(0.85)
             }
             Spacer(minLength: 0)
+            if !isMe {
+                Image(systemName: "chevron.right")
+                    .font(.caption2.bold())
+                    .foregroundStyle(HomeColor.inactive)
+            }
         }
         .foregroundStyle(isMe ? .white : HomeColor.text)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(isMe ? HomeColor.olive : .clear, in: RoundedRectangle(cornerRadius: 14))
+        .contentShape(Rectangle())
     }
 
     // MARK: Friend activity
@@ -176,7 +195,8 @@ struct CommunityView: View {
                             Task { await viewModel.toggleCheer(post, userId: userId) }
                         },
                         onComment: { commentsPost = post },
-                        onDelete: { Task { await viewModel.delete(post) } }
+                        onDelete: { Task { await viewModel.delete(post) } },
+                        onAuthorTap: post.userId == auth.userID ? nil : { profileUserId = post.userId }
                     )
                 }
             }

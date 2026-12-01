@@ -28,6 +28,43 @@ enum RecordingUploader {
             throw UploadError(status: status, body: String(data: data, encoding: .utf8) ?? "")
         }
     }
+
+    /// Downloads a recording saved by `upload` (a path like "{sessionID}/{uid}.mp4") to a
+    /// local file, for analysis and playback. Reuses an earlier download of the same path.
+    /// Tries the public URL first, then the keyed endpoint for a private bucket.
+    static func download(path: String) async throws -> URL {
+        let destination = FileManager.default.temporaryDirectory
+            .appendingPathComponent("recording-" + path.replacingOccurrences(of: "/", with: "-"))
+        if FileManager.default.fileExists(atPath: destination.path) { return destination }
+
+        let encodedPath = path
+            .split(separator: "/")
+            .map { $0.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? String($0) }
+            .joined(separator: "/")
+
+        var lastError: Error = UploadError(status: -1, body: "No recording at \(path)")
+        for kind in ["public", "authenticated"] {
+            var request = URLRequest(
+                url: URL(string: "\(baseURL)/storage/v1/object/\(kind)/\(bucket)/\(encodedPath)")!
+            )
+            request.setValue(key, forHTTPHeaderField: "apikey")
+            request.timeoutInterval = 120
+            do {
+                let (file, response) = try await URLSession.shared.download(for: request)
+                let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+                guard (200..<300).contains(status) else {
+                    lastError = UploadError(status: status, body: "Download failed")
+                    continue
+                }
+                try? FileManager.default.removeItem(at: destination)
+                try FileManager.default.moveItem(at: file, to: destination)
+                return destination
+            } catch {
+                lastError = error
+            }
+        }
+        throw lastError
+    }
 }
 
 enum RecordingFinisher {

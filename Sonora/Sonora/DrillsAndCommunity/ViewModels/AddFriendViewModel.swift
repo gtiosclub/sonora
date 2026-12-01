@@ -23,6 +23,8 @@ final class AddFriendViewModel: ObservableObject {
     @Published private(set) var result: FoundUser?
     @Published private(set) var isLoading = false
     @Published private(set) var requestSent = false
+    /// True when adding them made you friends, because they had already sent you a request.
+    @Published private(set) var becameFriends = false
     @Published private(set) var message: String?
 
     private let userSearch: UserSearchService
@@ -43,6 +45,7 @@ final class AddFriendViewModel: ObservableObject {
         query = ""
         result = nil
         requestSent = false
+        becameFriends = false
         message = nil
     }
 
@@ -53,6 +56,7 @@ final class AddFriendViewModel: ObservableObject {
         isLoading = true
         result = nil
         requestSent = false
+        becameFriends = false
         message = nil
         defer { isLoading = false }
 
@@ -87,6 +91,7 @@ final class AddFriendViewModel: ObservableObject {
         do {
             try await friendships.sendRequest(to: user.id)
             requestSent = true
+            becameFriends = (try? await friendships.status(with: user.id)) == .friends
         } catch {
             message = error.localizedDescription
         }
