@@ -167,16 +167,16 @@ struct HomeView: View {
     private var quickStart: some View {
         HStack(spacing: 12) {
             Button { showPairing = true } label: {
-                quickStartCard("AI Opponent", icon: "circle.grid.3x3.fill", tint: Color(hex: 0x9BAE63), fill: Color(hex: 0xEFF1DE))
+                quickStartCard("AI Opponent", icon: "circle.grid.3x3.fill", fill: HomeColor.olive.opacity(0.35))
             }
             Button { showPairing = true } label: {
-                quickStartCard("Live Pairing", icon: "person.2", tint: Color(hex: 0x5B5FC0), fill: Color(hex: 0xEEF2FC))
+                quickStartCard("Live Pairing", icon: "person.2", fill: HomeColor.lavender)
             }
         }
         .buttonStyle(.plain)
     }
 
-    private func quickStartCard(_ title: String, icon: String, tint: Color, fill: Color) -> some View {
+    private func quickStartCard(_ title: String, icon: String, fill: Color) -> some View {
         VStack(spacing: 14) {
             Image(systemName: icon)
                 .font(.headline)
@@ -185,9 +185,10 @@ struct HomeView: View {
             Text(title)
                 .font(.system(size: 13))
         }
-        .foregroundStyle(tint)
+        .foregroundStyle(HomeColor.purple)
         .frame(maxWidth: .infinity, minHeight: 120)
         .glassCard(cornerRadius: 18, tint: fill, interactive: true)
+        .background(fill, in: RoundedRectangle(cornerRadius: 16))
     }
 
     // MARK: Progress
@@ -248,7 +249,12 @@ private extension View {
     func homeCard() -> some View {
         padding(16)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+<<<<<<< HEAD
             .glassCard(cornerRadius: 18)
+=======
+            .background(.white, in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(HomeColor.lavender))
+>>>>>>> e874480 (background fix)
     }
 }
 
