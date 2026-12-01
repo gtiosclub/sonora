@@ -35,7 +35,7 @@ struct Session: Identifiable, Codable, Equatable {
     /// these as `videos.{uid}`, which Firestore stores as a map, not an array.
     var videos: [String: String]?
     var transcript: String? // transcript of the video
-
+    
     var roles: [String: String]?
     var turnIndex: Int?
     var turnStartedAt: Date?
@@ -47,7 +47,6 @@ struct Session: Identifiable, Codable, Equatable {
         if let userID, let perUser = userScores?[userID] { return perUser }
         return sessionSkillScore
     }
-
     enum Mode: String, Codable {
         case interview, debate, speech
 
