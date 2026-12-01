@@ -53,4 +53,39 @@ struct AnalysisReportStore {
             "summary": report.summary
         ])
     }
+
+    /// Writes each debater's scores under `userScores.{userID}` so both players'
+    /// Progress and Home reflect their own debate. The single `sessionSkillScore`
+    /// field can't represent two people, so it's left untouched for debates; readers
+    /// resolve per user via `Session.skillScore(for:)`.
+    func saveDebate(_ report: DebateReport, sessionID: String) async throws {
+        var update: [String: Any] = [:]
+        for side in report.sides {
+            let skillScore = SessionScoreMapper().make(
+                from: side.report.scores, sessionID: sessionID, userID: side.userID
+            )
+            update["userScores.\(side.userID)"] = try Firestore.Encoder().encode(skillScore)
+        }
+        guard !update.isEmpty else { return }
+
+        let ref = Firestore.firestore().collection("Sessions").document(sessionID)
+        try await ref.updateData(update)
+
+        // Also mirror the solo save path's per-user Feedback doc for each debater, so
+        // every downstream reader (Drills, Past sessions, heatmap) picks up that
+        // debater's own summary and scores. The single `sessionSkillScore`/`summary`
+        // fields on the Session doc stay untouched for debates (they can't hold two
+        // people); per-user resolution happens via the `userScores` map above.
+        for side in report.sides {
+            var feedback: [String: Any] = [
+                "engagement": side.report.scores.engagement,
+                "confidence": side.report.scores.confidence,
+                "clarity": side.report.scores.clarity,
+                "summary": side.report.summary,
+                "analyzedAt": FieldValue.serverTimestamp()
+            ]
+            feedback["content"] = side.report.scores.content ?? FieldValue.delete()
+            try await ref.collection("Feedback").document(side.userID).setData(feedback, merge: true)
+        }
+    }
 }

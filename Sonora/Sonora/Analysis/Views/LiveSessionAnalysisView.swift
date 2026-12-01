@@ -21,7 +21,8 @@ struct LiveSessionAnalysisView: View {
 
     private enum Phase {
         case preparing
-        case ready(URL)
+        case ready(URL)                              // solo session
+        case debateReady(DebateReport, [String: URL]) // two-person debate + per-side clips
         case failed(String)
     }
 
@@ -31,6 +32,11 @@ struct LiveSessionAnalysisView: View {
         case .debate: .debate
         case .interview: .interview
         }
+    }
+
+    /// A live human-vs-human debate gets the two-sided flow (scores for both + winner).
+    private var isDebate: Bool {
+        session.mode == .debate && session.opponentType == .human && session.participants.count == 2
     }
 
     var body: some View {
@@ -44,6 +50,9 @@ struct LiveSessionAnalysisView: View {
                 )
             case .failed(let message):
                 statusView(title: "Analysis unavailable", subtitle: message, showsProgress: false)
+            case .debateReady(let report, let urls):
+                DebateReviewView(report: report, currentUserID: userID,
+                                 videoURLs: urls, onFinish: onFinish)
             case .ready(let url):
                 SessionReviewView(
                     videoURL: url,
@@ -91,6 +100,14 @@ struct LiveSessionAnalysisView: View {
 
     private func prepare() async {
         guard case .preparing = phase else { return }   // run once
+        if isDebate {
+            await prepareDebate()
+        } else {
+            await prepareSolo()
+        }
+    }
+
+    private func prepareSolo() async {
         do {
             let path = try await awaitVideoPath()
             let localURL = try await RecordingDownloader.download(path: path)
@@ -102,6 +119,41 @@ struct LiveSessionAnalysisView: View {
         }
     }
 
+    /// Debate flow: reuse the stored two-sided report if present; otherwise wait for
+    /// both clips to finish uploading, download them, analyze both debaters + judge a
+    /// winner, and save it once so both players see the same result.
+    private func prepareDebate() async {
+        let store = DebateReportStore()
+        do {
+            if let stored = try? await store.load(sessionID: session.id) {
+                phase = .debateReady(stored, [:])   // cached: no local clips to play
+                return
+            }
+
+            let paths = try await awaitDebateVideoPaths()
+            var urls: [String: URL] = [:]
+            for (uid, path) in paths {
+                if let url = try? await RecordingDownloader.download(path: path) { urls[uid] = url }
+            }
+
+            let sides: [(userID: String, videoURL: URL)] = session.participants.compactMap { uid in
+                urls[uid].map { (uid, $0) }
+            }
+            guard sides.count == 2 else { throw PrepError.stillProcessing }
+
+            let report = await DebateAnalyzer().analyze(sides: sides, prompt: session.prompt)
+            try? await store.save(report, sessionID: session.id)
+            // Write each debater's scores to the session so both players' Progress/Home
+            // reflect their own debate (resolved per user via Session.skillScore(for:)).
+            try? await AnalysisReportStore().saveDebate(report, sessionID: session.id)
+            phase = .debateReady(report, urls)
+        } catch let error as PrepError {
+            phase = .failed(error.message)
+        } catch {
+            phase = .failed("We couldn't load the debate recordings. \(error.localizedDescription)")
+        }
+    }
+
     /// Polls the session document until the recording's storage path is available,
     /// since the upload runs in the background after the session ends.
     private func awaitVideoPath(timeout: TimeInterval = 90) async throws -> String {
@@ -110,6 +162,25 @@ struct LiveSessionAnalysisView: View {
         while Date() < deadline {
             let data = (try? await ref.getDocument().data()) ?? [:]
             if let path = videoPath(in: data) { return path }
+            try? await Task.sleep(nanoseconds: 2_000_000_000)   // 2s between polls
+        }
+        throw PrepError.stillProcessing
+    }
+
+    /// Polls until *both* debaters' clips have finished uploading, returning their
+    /// storage paths keyed by userID.
+    private func awaitDebateVideoPaths(timeout: TimeInterval = 120) async throws -> [String: String] {
+        let ref = Firestore.firestore().collection("Sessions").document(session.id)
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            let data = (try? await ref.getDocument().data()) ?? [:]
+            if let videos = data["videos"] as? [String: String] {
+                var paths: [String: String] = [:]
+                for uid in session.participants where !(videos[uid] ?? "").isEmpty {
+                    paths[uid] = videos[uid]
+                }
+                if paths.count == session.participants.count { return paths }
+            }
             try? await Task.sleep(nanoseconds: 2_000_000_000)   // 2s between polls
         }
         throw PrepError.stillProcessing

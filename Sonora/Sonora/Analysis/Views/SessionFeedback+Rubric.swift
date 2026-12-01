@@ -48,7 +48,8 @@ extension SessionFeedback {
             categoryBar("Speaking clarity", scores.clarity),
             categoryBar("Confidence", scores.confidence),
             categoryBar("Engaging", scores.engagement),
-            scores.content.map { categoryBar("Content", $0) } ?? pendingBar("Content")
+            scores.content.map { categoryBar("Content", $0) }
+                ?? pendingBar("Content", label: ContentScorer.unavailabilityMessage ?? "Not scored yet")
         ]
 
         let duration = max(result.transcript.words.last?.end ?? 0, 1)
@@ -112,11 +113,11 @@ extension SessionFeedback {
         )
     }
 
-    private static func pendingBar(_ name: String) -> SkillMetric {
+    private static func pendingBar(_ name: String, label: String = "Not scored yet") -> SkillMetric {
         SkillMetric(
             name: name,
             progress: 0,
-            valueLabel: "Not scored yet",
+            valueLabel: label,
             barColor: FeedbackColor.track,
             labelColor: FeedbackColor.plumSecondary
         )
