@@ -150,7 +150,7 @@ struct DrillRecordingView: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(HomeColor.lavender, in: RoundedRectangle(cornerRadius: 20))
+        .glassCard(cornerRadius: 20, tint: HomeColor.lavender)
     }
 
     @ViewBuilder

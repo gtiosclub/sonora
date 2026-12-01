@@ -95,7 +95,7 @@ struct DebateReviewView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(FeedbackColor.olive, in: RoundedRectangle(cornerRadius: 16))
+        .glassCard(cornerRadius: 16, tint: FeedbackColor.olive)
         .accessibilityElement(children: .combine)
     }
 

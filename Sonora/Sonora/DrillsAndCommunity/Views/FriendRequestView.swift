@@ -161,8 +161,7 @@ struct FriendRequestsView: View {
             }
         }
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: 16).fill(.white))
-        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(ProfilePalette.lavender, lineWidth: 1))
+        .glassCard(cornerRadius: 16)
     }
 }
 

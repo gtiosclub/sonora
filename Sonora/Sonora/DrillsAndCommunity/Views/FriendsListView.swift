@@ -107,9 +107,7 @@ struct FriendsListView: View {
                                         .foregroundStyle(ProfilePalette.secondaryText)
                                 }
                                 .padding(12)
-                                .background(RoundedRectangle(cornerRadius: 16).fill(.white))
-                                .overlay(RoundedRectangle(cornerRadius: 16)
-                                    .strokeBorder(ProfilePalette.lavender, lineWidth: 1))
+                                .glassCard(cornerRadius: 16, interactive: true)
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)

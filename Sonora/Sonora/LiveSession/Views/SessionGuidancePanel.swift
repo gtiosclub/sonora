@@ -71,8 +71,7 @@ struct SessionGuidancePanel: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.lavender.opacity(0.35))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .glassCard(cornerRadius: 12, tint: Palette.lavender.opacity(0.35))
     }
 
     private var progressBar: some View {
@@ -109,8 +108,7 @@ struct SessionGuidancePanel: View {
         .foregroundStyle(isMyFloor ? Color.white : Palette.ink)
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(isMyFloor ? Palette.purple : Palette.lavender.opacity(0.45))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .glassCard(cornerRadius: 12, tint: isMyFloor ? Palette.purple : Palette.lavender.opacity(0.45))
     }
 
     private var timerCard: some View {
@@ -128,8 +126,7 @@ struct SessionGuidancePanel: View {
             }
             .padding(14)
             .frame(maxWidth: .infinity)
-            .background(Color.gray.opacity(0.1))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .glassCard(cornerRadius: 12)
         }
     }
 
@@ -152,8 +149,7 @@ struct SessionGuidancePanel: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.green.opacity(0.25))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .glassCard(cornerRadius: 12, tint: Palette.green.opacity(0.25))
     }
 
     private var switchButton: some View {

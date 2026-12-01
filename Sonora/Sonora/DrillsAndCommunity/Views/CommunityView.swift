@@ -145,8 +145,7 @@ struct CommunityView: View {
                     .foregroundStyle(HomeColor.inactive)
             }
             .padding(12)
-            .background(HomeColor.yellow.opacity(0.35), in: RoundedRectangle(cornerRadius: 18))
-            .overlay(RoundedRectangle(cornerRadius: 18).stroke(HomeColor.yellow))
+            .glassCard(cornerRadius: 18, tint: HomeColor.yellow.opacity(0.35), interactive: true)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -216,8 +215,7 @@ struct CommunityView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.white, in: RoundedRectangle(cornerRadius: 20))
-            .overlay(RoundedRectangle(cornerRadius: 20).stroke(HomeColor.lavender))
+            .glassCard(cornerRadius: 20)
         }
     }
 

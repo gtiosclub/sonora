@@ -149,3 +149,20 @@ struct SonoraSkillBar: View {
         }
     }
 }
+
+// MARK: - Glass cards
+
+extension View {
+    /// Liquid Glass card surface used for cards and tiles across the app.
+    /// `tint` keeps a card's color; `interactive` adds the press response
+    /// for cards that are buttons or links.
+    func glassCard(cornerRadius: CGFloat, tint: Color? = nil, interactive: Bool = false) -> some View {
+        glassCard(in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous),
+                  tint: tint, interactive: interactive)
+    }
+
+    /// Liquid Glass card surface in any shape.
+    func glassCard(in shape: some Shape, tint: Color? = nil, interactive: Bool = false) -> some View {
+        glassEffect(.regular.tint(tint).interactive(interactive), in: shape)
+    }
+}

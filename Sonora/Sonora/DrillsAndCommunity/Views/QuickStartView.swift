@@ -39,7 +39,6 @@ struct QuickStartView: View {
                             subtitle: "Practice with AI in real time",
                             icon: "sparkles",
                             fill: Color(hex: 0xE4EAD3),
-                            border: HomeColor.olive,
                             arrow: HomeColor.olive
                         )
                     }
@@ -49,7 +48,6 @@ struct QuickStartView: View {
                             subtitle: "Match with a friend",
                             icon: "person.2",
                             fill: HomeColor.lavender,
-                            border: HomeColor.purple,
                             arrow: HomeColor.purple
                         )
                     }
@@ -121,8 +119,7 @@ struct QuickStartView: View {
                         .foregroundStyle(HomeColor.inactive)
                         .padding(16)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(.white, in: RoundedRectangle(cornerRadius: 18))
-                        .overlay(RoundedRectangle(cornerRadius: 18).stroke(HomeColor.border))
+                        .glassCard(cornerRadius: 18)
                 } else {
                     ForEach(recentSessions) { session in
                         Button { openedSessionID = session.id } label: {
@@ -143,7 +140,7 @@ struct QuickStartView: View {
     // MARK: Cards
 
     private func sessionCard(title: String, subtitle: String, icon: String,
-                             fill: Color, border: Color, arrow: Color) -> some View {
+                             fill: Color, arrow: Color) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Image(systemName: icon)
                 .font(.system(size: 15, weight: .semibold))
@@ -164,8 +161,7 @@ struct QuickStartView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, minHeight: 170, alignment: .topLeading)
-        .background(fill, in: RoundedRectangle(cornerRadius: 22))
-        .overlay(RoundedRectangle(cornerRadius: 22).stroke(border, lineWidth: 1))
+        .glassCard(cornerRadius: 22, tint: fill, interactive: true)
     }
 
     private var drillsCard: some View {
@@ -188,8 +184,7 @@ struct QuickStartView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(HomeColor.yellow, in: RoundedRectangle(cornerRadius: 22))
-        .overlay(RoundedRectangle(cornerRadius: 22).stroke(HomeColor.orange, lineWidth: 1))
+        .glassCard(cornerRadius: 22, tint: HomeColor.yellow, interactive: true)
     }
 
     private func arrowCircle(_ color: Color) -> some View {
@@ -215,8 +210,7 @@ struct QuickStartView: View {
             Spacer(minLength: 0)
         }
         .padding(16)
-        .background(Color(hex: 0xFFF3D6), in: RoundedRectangle(cornerRadius: 22))
-        .overlay(RoundedRectangle(cornerRadius: 22).stroke(HomeColor.orange, lineWidth: 1))
+        .glassCard(cornerRadius: 22, tint: Color(hex: 0xFFF3D6))
     }
 }
 

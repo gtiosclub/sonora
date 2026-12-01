@@ -127,9 +127,8 @@ struct LeaderboardView: View {
                         }
                     }
                     .padding(.vertical, 4)
-                    .background(.white, in: RoundedRectangle(cornerRadius: 18))
-                    .overlay(RoundedRectangle(cornerRadius: 18).stroke(HomeColor.border))
                     .clipShape(RoundedRectangle(cornerRadius: 18))
+                    .glassCard(cornerRadius: 18)
                 }
             }
         }

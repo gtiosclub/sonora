@@ -168,9 +168,7 @@ struct ProfileStatsCard: View {
             }
         }
         .padding(.vertical, 14)
-        .background(RoundedRectangle(cornerRadius: 18).fill(Color(hex: 0xEEEDF8)))
-        .overlay(RoundedRectangle(cornerRadius: 18)
-            .strokeBorder(ProfilePalette.deepPlum.opacity(0.6), lineWidth: 1))
+        .glassCard(cornerRadius: 18, tint: Color(hex: 0xEEEDF8))
     }
 
     private var divider: some View {
@@ -242,9 +240,7 @@ struct ProfileBioCard: View {
             }
             .padding(16)
             .frame(maxWidth: .infinity, minHeight: 72, alignment: .topLeading)
-            .background(RoundedRectangle(cornerRadius: 18).fill(.white))
-            .overlay(RoundedRectangle(cornerRadius: 18)
-                .strokeBorder(Color(hex: 0xC9C9D3), lineWidth: 1))
+            .glassCard(cornerRadius: 18)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -291,9 +287,7 @@ struct SpeakingProgressCard: View {
             }
         }
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: 16).fill(ProfilePalette.cardFill))
-        .overlay(RoundedRectangle(cornerRadius: 16)
-            .strokeBorder(ProfilePalette.lavender, lineWidth: 1))
+        .glassCard(cornerRadius: 16)
         .contentShape(Rectangle())
         .onTapGesture(perform: action)
     }

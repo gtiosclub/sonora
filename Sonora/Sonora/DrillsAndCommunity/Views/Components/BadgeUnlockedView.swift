@@ -67,11 +67,7 @@ struct BadgeUnlockedView: View {
                 .padding(.top, 8)
             }
             .padding(28)
-            .background(.white, in: RoundedRectangle(cornerRadius: 28))
-            .overlay(
-                RoundedRectangle(cornerRadius: 28)
-                    .strokeBorder(HomeColor.lavender, lineWidth: 2)
-            )
+            .glassCard(cornerRadius: 28)
             .padding(.horizontal, 24)
 
             Spacer()

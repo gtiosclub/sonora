@@ -126,9 +126,7 @@ struct AddFriendView: View {
             }
         }
         .padding(14)
-        .background(RoundedRectangle(cornerRadius: 14).fill(.white))
-        .overlay(RoundedRectangle(cornerRadius: 14)
-            .strokeBorder(ProfilePalette.lavender, lineWidth: 1.5))
+        .glassCard(cornerRadius: 14)
     }
 }
 
