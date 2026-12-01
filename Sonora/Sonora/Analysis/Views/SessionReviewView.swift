@@ -35,19 +35,53 @@ struct SessionReviewView: View {
         // No NavigationStack here: this screen is pushed onto the caller's stack
         // (ContentView), and a nested stack breaks the back button and pushes.
         // If you ever present it as a sheet instead, wrap it in a NavigationStack there.
-        SessionFeedbackView(
-            feedback: model.feedback ?? .loading(speechType: speechType),
-            transcript: model.transcript,
-            report: model.report,
-            videoURL: videoURL,
-            note: note,
-            sessionID: sessionID,
-            userID: userID
-        )
+        Group {
+            if model.feedback == nil, let message = model.failureMessage {
+                failureView(message)
+            } else {
+                SessionFeedbackView(
+                    feedback: model.feedback ?? .loading(speechType: speechType),
+                    transcript: model.transcript,
+                    report: model.report,
+                    videoURL: videoURL,
+                    note: note,
+                    sessionID: sessionID,
+                    userID: userID
+                )
+            }
+        }
         .task {
             model.start(videoURL: videoURL, savedTranscript: savedTranscript,
                         speechType: speechType, userID: userID, sessionID: sessionID)
         }
+    }
+
+    /// Shown when analysis finishes without producing a result, so the screen stops
+    /// spinning on the loading state. Retry re-runs the whole pipeline from scratch.
+    @ViewBuilder
+    private func failureView(_ message: String) -> some View {
+        VStack(spacing: 16) {
+            Image(systemName: "exclamationmark.triangle")
+                .font(.system(size: 28))
+                .foregroundStyle(FeedbackColor.plumSecondary)
+            Text("Analysis didn't finish")
+                .font(.headline)
+                .foregroundStyle(FeedbackColor.plum)
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(FeedbackColor.plumSecondary)
+                .multilineTextAlignment(.center)
+            Button("Try again") {
+                model.retry(videoURL: videoURL, savedTranscript: savedTranscript,
+                            speechType: speechType, userID: userID, sessionID: sessionID)
+            }
+            .buttonStyle(FeedbackPrimaryButtonStyle())
+            .padding(.top, 8)
+            .padding(.horizontal, 40)
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(FeedbackColor.background.ignoresSafeArea())
     }
 }
 
@@ -58,6 +92,10 @@ struct SessionReviewView: View {
 final class SessionReviewModel {
     /// Nil until the first result lands (the view shows the loading state meanwhile).
     private(set) var feedback: SessionFeedback?
+    /// Set when analysis finishes without ever producing a result (e.g. transcription
+    /// failed or timed out). Lets the view show an error + Retry instead of spinning on
+    /// the loading state forever. Only meaningful while `feedback` is still nil.
+    private(set) var failureMessage: String?
     private(set) var transcript = Transcript(words: [])
     private(set) var report = AnalysisReport(
         scores: SessionScores(engagement: 0, confidence: 0, clarity: 0, content: nil),
@@ -80,12 +118,23 @@ final class SessionReviewModel {
                userID: String?, sessionID: String?) {
         guard !started else { return }
         started = true
+        failureMessage = nil
         // Unstructured Task owned by the model, so a cancelled view `.task` doesn't
         // abort the in-flight analysis.
         Task {
             await load(videoURL: videoURL, savedTranscript: savedTranscript,
                        speechType: speechType, userID: userID, sessionID: sessionID)
         }
+    }
+
+    /// Re-runs a failed analysis from scratch. No-op unless we're in the failed state,
+    /// so an accidental re-tap can't interrupt an in-flight or finished analysis.
+    func retry(videoURL: URL?, savedTranscript: Transcript?, speechType: SpeechType,
+               userID: String?, sessionID: String?) {
+        guard failureMessage != nil else { return }
+        started = false
+        start(videoURL: videoURL, savedTranscript: savedTranscript,
+              speechType: speechType, userID: userID, sessionID: sessionID)
     }
 
     private func load(
@@ -123,7 +172,10 @@ final class SessionReviewModel {
         // the Vision + Content/Summary pipelines a second time here — two analyses at
         // once contend for the Neural Engine and make both slower. Falls through to
         // analyzing locally if it never lands (e.g. this device didn't record the clip).
-        guard let videoURL else { return }
+        guard let videoURL else {
+            fail("We couldn't find your session recording to analyze.")
+            return
+        }
         if let sessionID, let stored = await awaitStored(sessionID: sessionID, timeout: 90) {
             apply(stored, speechType: speechType)
             return
@@ -131,13 +183,32 @@ final class SessionReviewModel {
 
         // Then upgrade with the live pipelines (audio + Deepgram + video + content LLM).
         // With a real session, use the cache-aware path (reuses/saves the transcript).
+        // Capture the error rather than swallowing it with `try?`: a thrown/empty result
+        // must land in the failed state, or the view spins on "Analyzing…" forever.
+        // A hard timeout guards against a single unbounded await (on-device LLM, or an
+        // offline Firestore read) that would otherwise never return — the cooperative
+        // poll timeouts above can't catch that case.
+        let analyzer = analyzer
         let result: SessionAnalyzer.Result?
-        if let sessionID {
-            result = try? await analyzer.analyze(videoURL: videoURL, speechType: speechType, sessionID: sessionID)
-        } else {
-            result = try? await analyzer.analyze(videoURL: videoURL, speechType: speechType)
+        do {
+            result = try await withAnalysisTimeout(seconds: 120) {
+                if let sessionID {
+                    return try await analyzer.analyze(videoURL: videoURL, speechType: speechType, sessionID: sessionID)
+                } else {
+                    return try await analyzer.analyze(videoURL: videoURL, speechType: speechType)
+                }
+            }
+        } catch is AnalysisTimeoutError {
+            fail("Analysis timed out. Tap Try again.")
+            return
+        } catch {
+            fail("We couldn't finish analyzing your session. \(error.localizedDescription)")
+            return
         }
-        guard let result else { return }
+        guard let result else {
+            fail("We couldn't finish analyzing your session.")
+            return
+        }
         apply(result, speechType: speechType)
 
         // Persist the finished analysis onto the session so Progress, Home and Drills
@@ -186,6 +257,14 @@ final class SessionReviewModel {
         return SessionAnalyzer.Result(transcript: transcript, report: stored.report, overall: stored.overall)
     }
 
+    /// Moves to the terminal failed state, but only when there's nothing to show: if a
+    /// base (offline) or stored result already landed, we keep those scores rather than
+    /// replacing them with an error.
+    private func fail(_ message: String) {
+        guard feedback == nil else { return }
+        failureMessage = message
+    }
+
     private func apply(_ result: SessionAnalyzer.Result, speechType: SpeechType) {
         transcript = result.transcript
         report = result.report
@@ -230,5 +309,27 @@ final class SessionReviewModel {
             content: score.content.score > 0 ? score.content.score : nil
         )
         return Double(SessionScorer.overall(for: scores, speechType: speechType))
+    }
+}
+
+/// Thrown by `withAnalysisTimeout` when the operation outlives its deadline.
+private struct AnalysisTimeoutError: Error {}
+
+/// Runs `operation`, but gives up after `seconds` so a single hung await — an on-device
+/// LLM call or an offline Firestore read that never completes — can't pin the review
+/// screen on the loading state forever. The losing child task is cancelled; if the
+/// stuck work isn't cancellation-aware it keeps running orphaned, but the UI is freed.
+private func withAnalysisTimeout<T: Sendable>(
+    seconds: Double,
+    operation: @escaping @Sendable () async throws -> T
+) async throws -> T {
+    try await withThrowingTaskGroup(of: T.self) { group in
+        group.addTask { try await operation() }
+        group.addTask {
+            try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            throw AnalysisTimeoutError()
+        }
+        defer { group.cancelAll() }
+        return try await group.next()!
     }
 }

@@ -8,7 +8,7 @@
 import Vision
 import UIKit
 
-struct BodyPoseDetector {
+nonisolated struct BodyPoseDetector {
 
     /// Joints below this confidence are skipped.
     private let minimumConfidence: Double = 0.3
@@ -25,7 +25,8 @@ struct BodyPoseDetector {
 
     /// Finds a person in the frame and returns their shoulders and wrists.
     /// Returns nil if no person is found, or if no joint is confident enough.
-    func detectPose(in frame: Frame) throws -> BodyPoseSample? {
+    /// `nonisolated` so the video pipeline can run it concurrently off the main actor.
+    nonisolated func detectPose(in frame: Frame) throws -> BodyPoseSample? {
         guard let cgImage = frame.image.cgImage else { return nil }
 
         // Ask Vision to look for a body pose in the image
