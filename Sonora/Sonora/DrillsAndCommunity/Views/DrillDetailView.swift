@@ -8,6 +8,8 @@
 import SwiftUI
 
 struct DrillDetailView: View {
+    @Environment(AuthManager.self) private var auth
+
     /// The past session the drill came from. nil for a starter drill.
     let session: Session?
     /// Audio only or video. Picked on this screen, before recording.
@@ -27,6 +29,10 @@ struct DrillDetailView: View {
     @State private var shownDrills: Set<String>
     @State private var isFindingAnother = false
     @State private var showRecording = false
+    /// Completing the drill (saving it + awarding XP/streak).
+    @State private var isCompleting = false
+    /// Set when a drill is finished; pushes the feedback screen.
+    @State private var feedback: DrillFeedback?
 
     init(
         session: Session? = nil,
@@ -98,12 +104,24 @@ struct DrillDetailView: View {
                             .foregroundStyle(SonoraColor.textSecondary)
                     }
 
+                    // Placeholder: drill recording/scoring isn't built yet, so this
+                    // finishes the drill (saves it, awards XP/streak) and shows the
+                    // feedback screen. Swap for the real recording flow when it lands.
                     Button {
                         showRecording = true
+                        Task { await finishDrill() }
                     } label: {
-                        Label("Start recording", systemImage: "record.circle")
+                        if isCompleting {
+                            HStack(spacing: 8) {
+                                ProgressView().tint(.white)
+                                Text("Saving your drill…")
+                            }
+                        } else {
+                            Label("Start recording", systemImage: "record.circle")
+                        }
                     }
                     .buttonStyle(DrillPrimaryButtonStyle())
+                    .disabled(isCompleting)
 
                     Button {
                         Task { await getDifferentDrill() }
@@ -136,6 +154,36 @@ struct DrillDetailView: View {
                 mode: session?.mode ?? starterMode ?? .speech,
                 session: session
             )
+        .navigationDestination(item: $feedback) { feedback in
+            DrillFeedbackView(
+                feedback: feedback,
+                // "Next recommended drill" lands them on a fresh drill back on this screen.
+                onNextDrill: { Task { await getDifferentDrill() } }
+                // Retry / Back to library just pop back to this drill for now.
+            )
+        }
+    }
+
+    /// Finishes the drill on screen: saves it, awards XP and advances the streak,
+    /// then shows the feedback screen. Delivery isn't scored yet, so `improvement`
+    /// stays 0 and the feedback screen shows its "not scored yet" state.
+    private func finishDrill() async {
+        guard let userId = auth.userID else { return }
+        isCompleting = true
+        defer { isCompleting = false }
+        do {
+            let outcome = try await DrillCompletionService.complete(
+                userId: userId,
+                mode: session?.mode ?? starterMode ?? .interview,
+                kind: drill,
+                prompt: session?.displayPrompt ?? prompt ?? "",
+                coachNote: drillText,
+                sourceSession: session
+            )
+            let initial = auth.currentUser?.username.first.map { String($0).uppercased() }
+            feedback = .make(from: outcome, userInitial: initial)
+        } catch {
+            print("Drill completion failed: \(error.localizedDescription)")
         }
     }
 

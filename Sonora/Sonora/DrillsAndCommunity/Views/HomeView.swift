@@ -28,6 +28,11 @@ struct HomeView: View {
     @State private var viewModel = HomeViewModel()
     @State private var showPairing = false
     @State private var showDeveloperTools = false
+    /// Skips the first `onAppear` (the `.task` already loads then); reloads on later
+    /// reappears, e.g. returning from a just-finished session.
+    @State private var hasAppeared = false
+    /// Pushes the recent session's analysis feedback.
+    @State private var showRecentAnalysis = false
 
     var body: some View {
         ScrollView {
@@ -56,6 +61,20 @@ struct HomeView: View {
         .toolbar(.hidden, for: .navigationBar)
         .task(id: auth.userID) {
             if let userId = auth.userID { await viewModel.load(userId: userId) }
+        }
+        .onAppear {
+            // Refresh when coming back to Home (the `.task` only re-runs when userID changes),
+            // so a session or drill finished elsewhere shows up without relaunching.
+            if hasAppeared, let userId = auth.userID {
+                Task { await viewModel.load(userId: userId) }
+            }
+            hasAppeared = true
+        }
+        .navigationDestination(isPresented: $showRecentAnalysis) {
+            if let session = viewModel.recentSession, let userID = auth.userID {
+                LiveSessionAnalysisView(session: session, userID: userID,
+                                        onFinish: { showRecentAnalysis = false })
+            }
         }
         .fullScreenCover(isPresented: $showPairing) { PairingSetupView() }
         .sheet(isPresented: $showDeveloperTools) { ContentView() }
@@ -191,25 +210,30 @@ struct HomeView: View {
     @ViewBuilder
     private var recentSession: some View {
         if let session = viewModel.recentSession {
-            HStack(spacing: 14) {
-                Tuxley(mood: TuxleyMood(score: session.averageScore ?? 70))
-                    .padding(6)
-                    .frame(width: 44, height: 44)
-                    .background(HomeColor.background, in: Circle())
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("\(session.mode.homeTitle) · \(session.dayText)")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(HomeColor.purple)
-                    Text(session.detailText)
-                        .font(.caption)
-                        .foregroundStyle(HomeColor.inactive)
+            Button {
+                showRecentAnalysis = true
+            } label: {
+                HStack(spacing: 14) {
+                    Tuxley(mood: TuxleyMood(score: session.averageScore ?? 70))
+                        .padding(6)
+                        .frame(width: 44, height: 44)
+                        .background(HomeColor.background, in: Circle())
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("\(session.mode.homeTitle) · \(session.dayText)")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(HomeColor.purple)
+                        Text(session.detailText)
+                            .font(.caption)
+                            .foregroundStyle(HomeColor.inactive)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.caption.bold())
+                        .foregroundStyle(HomeColor.text)
                 }
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.caption.bold())
-                    .foregroundStyle(HomeColor.text)
+                .homeCard()
             }
-            .homeCard()
+            .buttonStyle(.plain)
         } else {
             Text("No sessions yet — start one above!")
                 .font(.subheadline)

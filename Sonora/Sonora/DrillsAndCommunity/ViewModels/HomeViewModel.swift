@@ -44,8 +44,11 @@ final class HomeViewModel {
         let snapshot = try await Firestore.firestore().collection("Sessions")
             .whereField("participants", arrayContains: userId)
             .getDocuments()
+        // Use the tolerant decoder: live sessions store `videos` as a map, which the
+        // strict `data(as: Session.self)` can't decode (the model types it as an array),
+        // so strict decoding silently dropped every completed live session here.
         return snapshot.documents
-            .compactMap { try? $0.data(as: Session.self) }
+            .compactMap { try? decodeSession($0) }
             .filter { $0.status == .completed }
             .max { ($0.startTime ?? $0.createdAt) < ($1.startTime ?? $1.createdAt) }
     }

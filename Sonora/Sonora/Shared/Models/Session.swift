@@ -28,7 +28,7 @@ struct Session: Identifiable, Codable, Equatable {
     var scores: [Int]? //analysis subteams scores
     
     var video: String?               // merged file with both partner's video / audio
-    var videos: [String]? // individual videos for each user 
+    var videos: [String: String]? // each user's video, keyed by userID (storage path)
     var transcript: String? // transcript of the video
     
     enum Mode: String, Codable {
