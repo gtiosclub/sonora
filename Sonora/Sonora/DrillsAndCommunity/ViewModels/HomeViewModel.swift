@@ -59,10 +59,9 @@ final class HomeViewModel {
                                       completedSessionCount: completedSessionCount)
     }
 
+    /// The latest session's scored skills (unscored Content left out).
     private var allSkills: [(name: String, score: Int)] {
-        guard let s = latestScores else { return [] }
-        return [("Content", s.content.score), ("Clarity", s.clarity.score),
-                ("Confidence", s.confidence.score), ("Engagement", s.engagement.score)]
+        latestScores?.namedScores ?? []
     }
 
     /// The highest-scoring skill, for the lead progress card

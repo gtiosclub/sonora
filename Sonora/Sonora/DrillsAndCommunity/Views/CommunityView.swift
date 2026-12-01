@@ -8,12 +8,16 @@ import SwiftUI
 /// The Community tab: a friends leaderboard (XP this week) and the friend activity feed.
 struct CommunityView: View {
     @Environment(AuthManager.self) private var auth
+    @Environment(\.friendshipService) private var friendshipService
     @State private var viewModel: CommunityViewModel
     @State private var showComposer = false
     @State private var commentsPost: Post?
     /// Someone's profile opened from a post (nil = none open).
     @State private var profileUserId: String?
     @State private var showAddFriend = false
+    @State private var showFriendRequests = false
+    /// People waiting on the user to accept or decline their friend request.
+    @State private var incomingRequests: [FriendSummary] = []
 
     init(postService: any PostServicing) {
         _viewModel = State(initialValue: CommunityViewModel(postService: postService))
@@ -26,14 +30,22 @@ struct CommunityView: View {
                     Text("Community")
                         .font(.system(size: 20, weight: .bold))
                         .foregroundStyle(HomeColor.purple)
-                    HStack {
+                    HStack(spacing: 8) {
                         Spacer()
+                        if friendshipService != nil {
+                            IconSquareButton(systemImage: "bell", label: "Friend requests",
+                                             badge: incomingRequests.count) { showFriendRequests = true }
+                        }
                         IconSquareButton(systemImage: "person.badge.plus", label: "Add friends") {
                             showAddFriend = true
                         }
                     }
                 }
                 .padding(.top, 8)
+
+                if !incomingRequests.isEmpty {
+                    friendRequestBanner
+                }
 
                 leaderboardSection
                 activitySection
@@ -44,10 +56,26 @@ struct CommunityView: View {
         .background(HomeColor.background.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .task(id: auth.userID) {
+            await loadRequests()
             if let userId = auth.userID { await viewModel.load(userId: userId) }
         }
         .refreshable {
+            await loadRequests()
             if let userId = auth.userID { await viewModel.load(userId: userId) }
+        }
+        .navigationDestination(isPresented: $showFriendRequests) {
+            if let friendshipService {
+                FriendRequestsView(viewModel: FriendRequestsViewModel(service: friendshipService),
+                                   service: friendshipService)
+            }
+        }
+        .onChange(of: showFriendRequests) { _, isOpen in
+            // Accepting someone changes the requests, the leaderboard and the feed.
+            guard !isOpen else { return }
+            Task {
+                await loadRequests()
+                if let userId = auth.userID { await viewModel.load(userId: userId) }
+            }
         }
         .navigationDestination(item: $profileUserId) { UserProfileDestination(userId: $0) }
         .sheet(isPresented: $showAddFriend, onDismiss: {
@@ -71,6 +99,67 @@ struct CommunityView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(viewModel.errorMessage ?? "")
+        }
+    }
+
+    // MARK: Friend requests
+
+    private func loadRequests() async {
+        guard let friendshipService else { return }
+        do {
+            incomingRequests = try await friendshipService.incomingRequests()
+        } catch {
+            print("Loading friend requests failed: \(error)")
+        }
+    }
+
+    /// "Ada and 2 others want to be friends", shown while requests are waiting.
+    private var friendRequestBanner: some View {
+        Button {
+            showFriendRequests = true
+        } label: {
+            HStack(spacing: 12) {
+                ZStack {
+                    ForEach(Array(incomingRequests.prefix(3).enumerated().reversed()), id: \.element.id) { index, user in
+                        UserAvatar(userId: user.id, size: 34) {
+                            SmallAvatar(initials: user.initials, size: 34)
+                        }
+                        .overlay(Circle().stroke(.white, lineWidth: 2))
+                        .offset(x: CGFloat(index) * 16)
+                    }
+                }
+                .frame(width: 34 + CGFloat(min(incomingRequests.count, 3) - 1) * 16, alignment: .leading)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(requestTitle)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(HomeColor.text)
+                        .lineLimit(2)
+                    Text("Tap to accept or decline")
+                        .font(.caption)
+                        .foregroundStyle(HomeColor.inactive)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.caption2.bold())
+                    .foregroundStyle(HomeColor.inactive)
+            }
+            .padding(12)
+            .background(HomeColor.yellow.opacity(0.35), in: RoundedRectangle(cornerRadius: 18))
+            .overlay(RoundedRectangle(cornerRadius: 18).stroke(HomeColor.yellow))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens your friend requests")
+    }
+
+    private var requestTitle: String {
+        guard let first = incomingRequests.first else { return "" }
+        let others = incomingRequests.count - 1
+        switch others {
+        case 0: return "\(first.displayName) wants to be friends"
+        case 1: return "\(first.displayName) and 1 other want to be friends"
+        default: return "\(first.displayName) and \(others) others want to be friends"
         }
     }
 
@@ -247,4 +336,5 @@ struct CommunityView: View {
         CommunityView(postService: MockPostService())
     }
     .environment(AuthManager())
+    .environment(\.friendshipService, MockFriendshipService())
 }

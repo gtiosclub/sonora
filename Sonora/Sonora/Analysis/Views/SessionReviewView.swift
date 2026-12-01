@@ -146,8 +146,9 @@ final class SessionReviewModel {
     ) async {
         // Pull progress history first so the sparkline is populated on the first paint.
         if let userID {
-            let scores = (try? await historyStore.history(forUserID: userID)) ?? []
-            historyOveralls = scores.map { Self.overall(of: $0, speechType: speechType) }
+            // Each past session is scored with its own type, not this session's.
+            historyOveralls = ((try? await historyStore.overallHistory(forUserID: userID)) ?? [])
+                .map { Double($0.overall) }
         }
 
         // If this session has already been analyzed, reuse the stored result instead
@@ -302,13 +303,29 @@ final class SessionReviewModel {
     /// The history doesn't store each session's type, so past sessions are weighted
     /// with the current session's type.
     static func overall(of score: SessionSkillScore, speechType: SpeechType) -> Double {
-        let scores = SessionScores(
-            engagement: score.engagement.score,
-            confidence: score.confidence.score,
-            clarity: score.clarity.score,
-            content: score.content.score > 0 ? score.content.score : nil
-        )
-        return Double(SessionScorer.overall(for: scores, speechType: speechType))
+        Double(SessionScorer.overall(for: score, speechType: speechType))
+    }
+}
+
+/// Thrown by `withAnalysisTimeout` when the operation outlives its deadline.
+private struct AnalysisTimeoutError: Error {}
+
+/// Runs `operation`, but gives up after `seconds` so a single hung await — an on-device
+/// LLM call or an offline Firestore read that never completes — can't pin the review
+/// screen on the loading state forever. The losing child task is cancelled; if the
+/// stuck work isn't cancellation-aware it keeps running orphaned, but the UI is freed.
+private func withAnalysisTimeout<T: Sendable>(
+    seconds: Double,
+    operation: @escaping @Sendable () async throws -> T
+) async throws -> T {
+    try await withThrowingTaskGroup(of: T.self) { group in
+        group.addTask { try await operation() }
+        group.addTask {
+            try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            throw AnalysisTimeoutError()
+        }
+        defer { group.cancelAll() }
+        return try await group.next()!
     }
 }
 

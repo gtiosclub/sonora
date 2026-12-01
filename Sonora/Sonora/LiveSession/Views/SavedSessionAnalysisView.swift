@@ -241,13 +241,14 @@ final class SavedSessionAnalysisModel {
         let recordingPath = session.videos?[userID] ?? session.video
         async let download = Self.downloadRecording(recordingPath)
         async let cachedTranscript = try? await TranscriptStore().load(sessionID: session.id)
-        async let history = (try? await SessionScoreHistoryStore().history(forUserID: userID)) ?? []
+        async let history = (try? await SessionScoreHistoryStore().overallHistory(forUserID: userID)) ?? []
 
         // Earlier sessions only, so "points from your last" compares to the one before this.
         let allScores = await history
-        let earlier = allScores.firstIndex { $0.id == session.id }
+        let earlier = allScores.firstIndex { $0.sessionID == session.id }
             .map { Array(allScores[..<$0]) } ?? allScores
-        let pastOveralls = earlier.map { SessionReviewModel.overall(of: $0, speechType: speechType) }
+        // Each earlier session scored with its own type (SessionScorer.overall).
+        let pastOveralls = earlier.map { Double($0.overall) }
 
         // 1. Already analyzed: show the saved scores. Moments come from the cached
         //    transcript, since only the scores and summary are saved.
