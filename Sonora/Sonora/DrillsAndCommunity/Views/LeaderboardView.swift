@@ -186,11 +186,13 @@ struct LeaderboardRow: View {
     var body: some View {
         HStack(spacing: 12) {
             rankBadge
-            Text(entry.username.prefix(1).uppercased())
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(HomeColor.olive)
-                .frame(width: 36, height: 36)
-                .background(Color(hex: 0xE9F0DF), in: Circle())
+            UserAvatar(userId: entry.userId, size: 36) {
+                Text(entry.username.prefix(1).uppercased())
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(HomeColor.olive)
+                    .frame(width: 36, height: 36)
+                    .background(Color(hex: 0xE9F0DF), in: Circle())
+            }
             HStack(spacing: 6) {
                 Text(entry.username)
                     .font(.system(size: 15, weight: .bold))

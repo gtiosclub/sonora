@@ -8,7 +8,7 @@ enum RecordingUploader {
 
     struct UploadError: Error { let status: Int; let body: String }
 
-    static func upload(file: URL, path: String) async throws {
+    static func upload(file: URL, path: String, contentType: String = "video/mp4") async throws {
         let encodedPath = path
             .split(separator: "/")
             .map { $0.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? String($0) }
@@ -19,7 +19,7 @@ enum RecordingUploader {
         )
         request.httpMethod = "POST"
         request.setValue(key, forHTTPHeaderField: "apikey")
-        request.setValue("video/mp4", forHTTPHeaderField: "Content-Type")
+        request.setValue(contentType, forHTTPHeaderField: "Content-Type")
         request.timeoutInterval = 120
 
         let (data, response) = try await URLSession.shared.upload(for: request, fromFile: file)

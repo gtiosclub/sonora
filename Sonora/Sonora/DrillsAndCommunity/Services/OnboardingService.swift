@@ -53,8 +53,6 @@ final class OnboardingService {
             "totalSessions": 0,
             "totalDrills": 0,
             "totalSpeakingSeconds": 0,
-            "masteredTopics": [String](),
-            "challengingTopics": [String](),
             "modes": [String](),
             "createdAt": FieldValue.serverTimestamp()
         ].merging(UserService.searchKeys(username: username, email: email)) { _, new in new }

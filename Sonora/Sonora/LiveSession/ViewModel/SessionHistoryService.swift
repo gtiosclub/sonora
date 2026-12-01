@@ -87,6 +87,8 @@ extension Session {
     /// The scores saved on the session document, if they're this user's.
     /// (They're stored once per session, so in a 1:1 session they can be the opponent's.)
     func ownSkillScore(for userID: String) -> SessionSkillScore? {
+        // Debates store a per-user map keyed by userID; prefer this user's own entry.
+        if let perUser = userScores?[userID] { return perUser }
         guard let score = sessionSkillScore,
               score.userId == userID || score.userId.isEmpty else { return nil }
         return score

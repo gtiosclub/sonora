@@ -2,9 +2,6 @@
 //  SessionHistoryView.swift
 //  Sonora
 //
-//  Created by Nidhi Nagumalla on 10/28/26.
-//
-
 
 import SwiftUI
 
@@ -15,58 +12,56 @@ struct SessionHistoryView: View {
 
     @Environment(AuthManager.self) private var auth
     @State private var sessions: [Session] = []
-    @State private var opponentNames: [String: String] = [:]
-    /// This user's overall score per session id, for sessions that have been analyzed.
-    @State private var overalls: [String: Int] = [:]
     @State private var state: LoadState = .loading
+    @State private var partnerNames: [String: String] = [:]
+    @State private var selectedSession: Session?
 
-    // No NavigationStack here: it's pushed from screens that already have one
-    // (Profile, Developer tools), and a nested stack breaks navigation.
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                DrillTopBar(title: "Past sessions")
+                DrillTopBar(title: "Past Sessions")
 
                 switch state {
                 case .loading:
-                    ProgressView().tint(HomeColor.purple).frame(maxWidth: .infinity).padding(.top, 40)
+                    ProgressView()
+                        .tint(HomeColor.purple)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 40)
                 case .failed:
-                    VStack(spacing: 8) {
-                        Text("Couldn't load your sessions.")
-                            .font(.subheadline)
-                            .foregroundStyle(HomeColor.inactive)
-                        Button("Try again") { Task { await load() } }
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(HomeColor.purple)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .drillCard()
-                case .loaded where sessions.isEmpty:
                     HStack(spacing: 14) {
                         Tuxley(mood: .thinking)
                             .frame(width: 52, height: 60)
-                        Text("No sessions yet. Finished sessions will show up here.")
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Couldn't load your sessions.")
+                                .font(.subheadline)
+                                .foregroundStyle(HomeColor.inactive)
+                            Button("Try again") { Task { await load() } }
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(HomeColor.purple)
+                        }
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.white, in: RoundedRectangle(cornerRadius: 16))
+                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(HomeColor.border.opacity(0.7)))
+                case .loaded where sessions.isEmpty:
+                    HStack(spacing: 14) {
+                        Tuxley(mood: .wave)
+                            .frame(width: 52, height: 60)
+                        Text("No sessions yet. Completed sessions will show up here.")
                             .font(.subheadline)
                             .foregroundStyle(HomeColor.inactive)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    .drillCard()
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.white, in: RoundedRectangle(cornerRadius: 16))
+                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(HomeColor.border.opacity(0.7)))
                 case .loaded:
                     VStack(spacing: 0) {
                         ForEach(Array(sessions.enumerated()), id: \.element.id) { index, session in
-                            if index > 0 {
-                                Divider().padding(.leading, 60)
-                            }
-                            NavigationLink {
-                                SavedSessionAnalysisView(
-                                    session: session,
-                                    opponentName: session.opponentType == .human
-                                        ? opponentNames[session.id] : nil
-                                )
-                            } label: {
-                                row(session)
-                            }
-                            .buttonStyle(.plain)
+                            if index > 0 { Divider().padding(.leading, 60) }
+                            sessionRow(session)
                         }
                     }
                     .background(.white, in: RoundedRectangle(cornerRadius: 16))
@@ -78,58 +73,95 @@ struct SessionHistoryView: View {
         }
         .background(HomeColor.background.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
+        .navigationDestination(isPresented: Binding(
+            get: { selectedSession != nil },
+            set: { if !$0 { selectedSession = nil } }
+        )) {
+            if let session = selectedSession, let userID = auth.userID {
+                LiveSessionAnalysisView(session: session, userID: userID,
+                                        onFinish: { selectedSession = nil })
+            }
+        }
         .task { await load() }
         .refreshable { await load() }
     }
 
-    private func row(_ session: Session) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: session.mode.icon)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(HomeColor.purple)
-                .frame(width: 34, height: 34)
-                .background(Color(hex: 0xEDEBF8), in: Circle())
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title(for: session))
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(HomeColor.text)
-                    .lineLimit(1)
-                Text(subtitle(for: session))
-                    .font(.caption)
-                    .foregroundStyle(HomeColor.inactive)
-                    .lineLimit(1)
+    // MARK: - Row
+
+    private func sessionRow(_ session: Session) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                Tuxley(mood: TuxleyMood(score: session.averageScore ?? 70))
+                    .padding(5)
+                    .frame(width: 44, height: 44)
+                    .background(HomeColor.background, in: Circle())
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(session.mode.homeTitle)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(HomeColor.text)
+                    Text(session.detailText)
+                        .font(.caption)
+                        .foregroundStyle(HomeColor.inactive)
+                }
+
+                Spacer(minLength: 8)
+
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(session.historyDayText)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(HomeColor.purple)
+                    Text(session.historyFullDate)
+                        .font(.caption2)
+                        .foregroundStyle(HomeColor.inactive)
+                }
             }
-            Spacer(minLength: 8)
-            if let overall = overalls[session.id] {
-                Text("\(overall)")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(HomeColor.purple)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(HomeColor.lavender.opacity(0.45), in: Capsule())
-                    .accessibilityLabel("Score \(overall) out of 100")
+
+            if let line = partnerLine(for: session) {
+                HStack(spacing: 5) {
+                    Image(systemName: session.mode == .debate ? "person.2.fill" : "person.fill")
+                        .font(.caption2)
+                        .foregroundStyle(HomeColor.purple)
+                    Text(line)
+                        .font(.caption)
+                        .foregroundStyle(HomeColor.inactive)
+                }
+                .padding(.leading, 56)
             }
-            Image(systemName: "chevron.right")
-                .font(.caption2.bold())
-                .foregroundStyle(HomeColor.inactive)
+
+            HStack(spacing: 8) {
+                Button {
+                    selectedSession = session
+                } label: {
+                    Label("View Analysis", systemImage: "chart.bar.xaxis")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(HomeColor.purple)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(Color(hex: 0xEDEBF8), in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.leading, 56)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .contentShape(Rectangle())
     }
 
-    /// "Interview" or "Debate vs alex".
-    private func title(for session: Session) -> String {
-        let opponent = session.opponentType == .ai ? "AI" : opponentNames[session.id]
-        return opponent.map { "\(session.mode.title) vs \($0)" } ?? session.mode.title
+    // MARK: - Helpers
+
+    private func partnerLine(for session: Session) -> String? {
+        switch session.opponentType {
+        case .ai:   return session.mode == .debate ? "vs AI Opponent" : nil
+        case .human:
+            guard let name = partnerNames[session.id] else { return nil }
+            return session.mode == .debate ? "vs \(name)" : "with \(name)"
+        default:    return nil
+        }
     }
 
-    /// "Nov 28, 2026 · 6 min" (the length only when it was recorded).
-    private func subtitle(for session: Session) -> String {
-        let date = session.sortDate.formatted(date: .abbreviated, time: .omitted)
-        guard let seconds = session.durationSeconds, seconds >= 60 else { return date }
-        return "\(date) · \(Int(seconds / 60)) min"
-    }
+    // MARK: - Data
 
     private func load() async {
         guard let userID = auth.userID else {
@@ -146,25 +178,18 @@ struct SessionHistoryView: View {
             return
         }
 
-        // Names and scores fill in after the list is up.
-        async let names = Self.opponentNames(for: sessions, currentUserID: userID)
-        async let scores = (try? await SessionHistoryService.skillScores(userID: userID)) ?? []
-        opponentNames = await names
-        let modes = Dictionary(sessions.map { ($0.id, $0.mode) }, uniquingKeysWith: { a, _ in a })
-        overalls = Dictionary(await scores.map { score in
-            let speechType = modes[score.id]?.speechType ?? .interview
-            return (score.id, Int(SessionReviewModel.overall(of: score, speechType: speechType).rounded()))
-        }, uniquingKeysWith: { a, _ in a })
+        // Partner names fill in after the list is up.
+        partnerNames = await Self.partnerNames(for: sessions, currentUserID: userID)
     }
 
-    /// Opponent usernames, fetched once per opponent rather than once per session.
-    private static func opponentNames(for sessions: [Session], currentUserID: String) async -> [String: String] {
-        let opponentIDs = Set(sessions.compactMap { session -> String? in
+    /// Partner usernames, fetched once per partner rather than once per session.
+    private static func partnerNames(for sessions: [Session], currentUserID: String) async -> [String: String] {
+        let partnerIDs = Set(sessions.compactMap { session -> String? in
             guard session.opponentType == .human else { return nil }
             return session.participants.first { $0 != currentUserID }
         })
         let usernames: [String: String] = await withTaskGroup(of: (String, String?).self) { group in
-            for id in opponentIDs {
+            for id in partnerIDs {
                 group.addTask { (id, try? await UserService.fetch(userID: id)?.username) }
             }
             var found: [String: String] = [:]
@@ -179,5 +204,23 @@ struct SessionHistoryView: View {
             }
         }
         return names
+    }
+}
+
+// MARK: - Date helpers
+
+private extension Session {
+    var historyDayText: String {
+        let date = startTime ?? createdAt
+        if Calendar.current.isDateInToday(date) { return "Today" }
+        if Calendar.current.isDateInYesterday(date) { return "Yesterday" }
+        if let days = Calendar.current.dateComponents([.day], from: date, to: .now).day, days < 7 {
+            return date.formatted(.dateTime.weekday(.wide))
+        }
+        return date.formatted(.dateTime.month(.abbreviated).day())
+    }
+
+    var historyFullDate: String {
+        (startTime ?? createdAt).formatted(.dateTime.month(.abbreviated).day().year())
     }
 }

@@ -50,7 +50,7 @@ final class AuthManager {
 
         let newUser = User.makeNew(userId: uid, username: username, email: email)
         let newSkillProfile = SkillProfile.makeNew(userId: uid)
-        let newPreferenceProfile = PreferenceProfile(id: uid, userId: uid, practiceLength: PreferenceProfile.PracticeLength.short, difficulty: PreferenceProfile.Difficulty.challenging, feedbackStyle: PreferenceProfile.FeedbackStyle.detailed, goodTopics: [], badTopics: [], modes: [])
+        let newPreferenceProfile = PreferenceProfile(id: uid, userId: uid, practiceLength: PreferenceProfile.PracticeLength.short, difficulty: PreferenceProfile.Difficulty.challenging, feedbackStyle: PreferenceProfile.FeedbackStyle.detailed, modes: [])
 
         let db = Firestore.firestore()
         let batch = db.batch()
@@ -62,8 +62,7 @@ final class AuthManager {
         batch.setData([
             "id": uid, "username": username, "fullName": "", "email": email,
             "phoneNumber": "", "bio": "", "totalSessions": 0, "totalDrills": 0,
-            "totalSpeakingSeconds": 0, "masteredTopics": [String](),
-            "challengingTopics": [String](), "modes": [String]()
+            "totalSpeakingSeconds": 0, "modes": [String]()
         ], forDocument: db.collection("Users").document(uid), merge: true) // profile fields, same doc as the account
         try await batch.commit()
 

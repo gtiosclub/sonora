@@ -5,6 +5,9 @@ struct SessionScoreHistoryStore {
     /// Reads the same sessions as Past sessions (SessionHistoryService), so the
     /// heatmap and the history list always match.
     func history(forUserID userID: String) async throws -> [SessionSkillScore] {
+        // Delegates to the shared source so Progress, the heatmap and Past sessions
+        // always agree. Per-user resolution (incl. debates' `userScores` map) happens
+        // in `SessionHistoryService` via `Session.ownSkillScore(for:)`.
         try await SessionHistoryService.skillScores(userID: userID)
     }
 }
