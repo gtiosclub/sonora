@@ -51,6 +51,7 @@ final class LeaderboardViewModel {
 struct LeaderboardView: View {
     @Environment(AuthManager.self) private var auth
     @State private var viewModel = LeaderboardViewModel()
+    @State private var profilePhoto: UIImage?
 
     var body: some View {
         ScrollView {
@@ -72,7 +73,10 @@ struct LeaderboardView: View {
         .background(HomeColor.background.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .task(id: "\(viewModel.period.rawValue)-\(viewModel.scope.rawValue)-\(auth.userID ?? "")") {
-            if let userId = auth.userID { await viewModel.load(userId: userId) }
+            if let userId = auth.userID {
+                profilePhoto = ProfilePhotoStore.load(for: userId)
+                await viewModel.load(userId: userId)
+            }
         }
         .refreshable {
             if let userId = auth.userID { await viewModel.load(userId: userId, forceRefresh: true) }
@@ -114,7 +118,7 @@ struct LeaderboardView: View {
                             if index > 0 { Divider().overlay(HomeColor.border.opacity(0.5)) }
                             let isYou = entry.userId == board.currentUser.userId
                             if isYou {
-                                LeaderboardRow(entry: entry, isYou: true)
+                                LeaderboardRow(entry: entry, isYou: true, photo: profilePhoto)
                             } else {
                                 NavigationLink {
                                     UserProfileDestination(userId: entry.userId)
@@ -182,15 +186,24 @@ struct LeaderboardView: View {
 struct LeaderboardRow: View {
     let entry: LeaderboardEntry
     let isYou: Bool
+    var photo: UIImage? = nil
 
     var body: some View {
         HStack(spacing: 12) {
             rankBadge
-            Text(entry.username.prefix(1).uppercased())
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(HomeColor.olive)
-                .frame(width: 36, height: 36)
-                .background(Color(hex: 0xE9F0DF), in: Circle())
+            if let photo {
+                Image(uiImage: photo)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 36, height: 36)
+                    .clipShape(Circle())
+            } else {
+                Text(entry.username.prefix(1).uppercased())
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(HomeColor.olive)
+                    .frame(width: 36, height: 36)
+                    .background(Color(hex: 0xE9F0DF), in: Circle())
+            }
             HStack(spacing: 6) {
                 Text(entry.username)
                     .font(.system(size: 15, weight: .bold))
