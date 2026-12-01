@@ -4,7 +4,7 @@ import FirebaseFirestore
 
 struct LiveSessionView: View {
     let session: Session
-    
+
     @Environment(AuthManager.self) private var auth
     @State private var opponent: User?
 
@@ -19,19 +19,28 @@ struct LiveSessionView: View {
             ? "AI Practice Partner"
             : (opponent?.username ?? "your partner")
     }
-    
+
     @ObservedObject private var agoraManager = AgoraManager.shared
     @Environment(\.dismiss) private var dismiss
     @State private var hasStarted = false
     @State private var isEnding = false
-    @State private var sessionListener: ListenerRegistration?   // import FirebaseFirestore
+    @State private var sessionListener: ListenerRegistration?
     @State private var showFeedback = false
     @State private var showAnalysis = false
-    
+
+    // Live copy of the session doc (turnIndex / turnStartedAt change during the call)
+    @State private var live: Session?
+    @State private var joinedAt = Date()   // fallback clock if turnStartedAt isn't set yet
+
+    private var current: Session { live ?? session }
+    private var turns: [SessionTurn] { SessionStructure.turns(for: session.mode) }
+    private var turnIndex: Int { min(max(current.turnIndex ?? 0, 0), turns.count - 1) }
+    private var turnStartedAt: Date { current.turnStartedAt ?? current.startTime ?? joinedAt }
+    private var mySide: SessionSide { SessionStructure.side(for: currentUserId, in: current) }
+
     private var channelName: String {
         "sonora-\(session.id)"
     }
-
 
     var body: some View {
         AppLayout {
@@ -43,51 +52,36 @@ struct LiveSessionView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                VStack(alignment: .leading, spacing: 20) {
-                    Text("Practice session")
-                        .font(.title2.bold())
-                    
-                    Text("Your video")
-                        .font(.headline)
-                    
-                    AgoraVideoView { view in
-                        agoraManager.setupLocalVideo(view: view)
-                    }
-                    .frame(height: 220)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    
-                    Text("\(opponentName)'s video")
-                        .font(.headline)
-                    
-                    if let remoteUID = agoraManager.remoteUID {
-                        AgoraVideoView { view in
-                            agoraManager.setupRemoteVideo(
-                                uid: remoteUID,
-                                view: view
-                            )
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        SessionGuidancePanel(
+                            mode: session.mode,
+                            prompt: current.prompt,
+                            turns: turns,
+                            turnIndex: turnIndex,
+                            turnStartedAt: turnStartedAt,
+                            mySide: mySide,
+                            opponentName: opponentName,
+                            onTimeUp: handleTimeUp,
+                            onSwitch: handleSwitch
+                        )
+
+                        videoArea
+
+                        Button(role: .destructive) {
+                            Task { await wrapUp(markComplete: true) }
+                        } label: {
+                            Label("End session", systemImage: "phone.down.fill")
+                                .frame(maxWidth: .infinity)
+                                .padding()
+                                .background(Color.red)
+                                .foregroundStyle(.white)
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
                         }
-                        .frame(height: 220)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                    } else {
-                        Text("Waiting for \(opponentName) to join...")                        .frame(maxWidth: .infinity, minHeight: 220)
-                            .background(Color.gray.opacity(0.2))
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .disabled(isEnding)
                     }
-                    
-                    Spacer()
-                    Button(role: .destructive) {
-                        Task  { await wrapUp(markComplete: true) }
-                    } label: {
-                        Label("End session", systemImage: "phone.down.fill")
-                            .frame(maxWidth: .infinity)
-                            .padding()
-                            .background(Color.red)
-                            .foregroundStyle(.white)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                    }
-                    .disabled(isEnding)
+                    .padding()
                 }
-                .padding()
             }
         }
         .navigationTitle("Session")
@@ -101,8 +95,6 @@ struct LiveSessionView: View {
             )
             .interactiveDismissDisabled()
         }
-        // After the session (and opponent rating, for human partners), review the analysis.
-        // The analysis run saves scores onto the session, so Home/Progress/Drills update.
         .fullScreenCover(isPresented: $showAnalysis) {
             NavigationStack {
                 LiveSessionAnalysisView(session: session, userID: currentUserId) {
@@ -127,8 +119,12 @@ struct LiveSessionView: View {
             )
             if sessionListener == nil {
                 sessionListener = listenToSession(sessionId: session.id) { result in
-                    if case .success(let updated) = result, updated.status == .completed {
-                        Task { await wrapUp(markComplete: false) }
+                    guard case .success(let updated) = result else { return }
+                    Task { @MainActor in
+                        live = updated
+                        if updated.status == .completed {
+                            await wrapUp(markComplete: false)
+                        }
                     }
                 }
             }
@@ -138,20 +134,69 @@ struct LiveSessionView: View {
             sessionListener?.remove()
             sessionListener = nil
         }
-       
         .navigationBarBackButtonHidden(true)
     }
-    
+
+    // Partner video large, your own camera as a small overlay.
+    private var videoArea: some View {
+        ZStack(alignment: .bottomTrailing) {
+            Group {
+                if let remoteUID = agoraManager.remoteUID {
+                    AgoraVideoView { view in
+                        agoraManager.setupRemoteVideo(uid: remoteUID, view: view)
+                    }
+                } else {
+                    Text("Waiting for \(opponentName) to join...")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Color.gray.opacity(0.2))
+                }
+            }
+            .frame(height: 240)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+
+            AgoraVideoView { view in
+                agoraManager.setupLocalVideo(view: view)
+            }
+            .frame(width: 90, height: 120)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white, lineWidth: 2))
+            .padding(8)
+        }
+    }
+
+    // MARK: - Turn handling
+
+    /// Timer hit zero. Both phones call this; advanceTurn only applies once.
+    private func handleTimeUp() {
+        let index = turnIndex
+        if index + 1 < turns.count {
+            Task { try? await advanceTurn(sessionID: session.id, from: index, turnCount: turns.count) }
+        } else if mySide == .a {
+            // Final turn over: only one side marks complete (avoids double-counting).
+            // The other phone ends via the session listener.
+            Task { await wrapUp(markComplete: true) }
+        }
+    }
+
+    /// The person with the floor taps "I'm done".
+    private func handleSwitch() {
+        let index = turnIndex
+        if index + 1 < turns.count {
+            Task { try? await advanceTurn(sessionID: session.id, from: index, turnCount: turns.count) }
+        } else {
+            Task { await wrapUp(markComplete: true) }
+        }
+    }
+
     private func wrapUp(markComplete: Bool) async {
         guard !isEnding else { return }
         isEnding = true
         let sessionID = session.id
 
-        let files = await agoraManager.stopRecording()     // stop before leaving
+        let files = await agoraManager.stopRecording()
         agoraManager.leaveChannel()
         if markComplete { try? await completeSession(sessionID: sessionID) }
 
-        // merge + upload + analysis runs in the background; the user doesn't wait for it
         let mode = session.mode
         Task.detached { await RecordingFinisher.finish(files: files, sessionID: sessionID,
                                                        myID: auth.userID,
@@ -162,9 +207,9 @@ struct LiveSessionView: View {
 
     private func presentFeedback() {
         if session.opponentType == .human {
-            showFeedback = true          // rate the opponent, then analysis (sheet's onDismiss)
+            showFeedback = true
         } else {
-            showAnalysis = true          // no human opponent to rate; go straight to analysis
+            showAnalysis = true
         }
     }
 }

@@ -33,6 +33,9 @@ func acceptSession(userId: String, sessionID: String) async throws {
         if Set(accepted) == Set(participants) {
             update["status"] = "active"
             update["startTime"] = Timestamp(date: Date())
+            update["roles"] = SessionStructure.assignSides(participants: participants)
+            update["turnIndex"] = 0
+            update["turnStartedAt"] = FieldValue.serverTimestamp()
         }
         txn.updateData(update, forDocument: ref)
         return nil
@@ -116,6 +119,9 @@ func createAISession(userId: String, mode: Session.Mode, topic: DebateTopic? = n
     // Save the selected debate question on the session so the AI knows what to argue
     if mode == .debate, let topic = topic {
         session.prompt = topic.question
+        session.roles = [userId: "a"]
+        session.turnIndex = 0
+        session.turnStartedAt = now
     }
 
     try ref.setData(from: session)   // Dates are saved as Firestore timestamps
@@ -457,7 +463,11 @@ func decodeSession(_ document: DocumentSnapshot) throws -> Session {
         analysis: data["analysis"] as? String,
         scores: data["scores"] as? [Int],
         video: data["video"] as? String, 
-        videos: data["videos"] as? [String: String]
+        videos: data["videos"] as? [String: String],
+        roles: data["roles"] as?[String: String],
+        turnIndex: data["turnIndex"] as? Int,
+        turnStartedAt: (data["turnStartedAt"] as? Timestamp)?.dateValue(),
+        
     )
 }
 
