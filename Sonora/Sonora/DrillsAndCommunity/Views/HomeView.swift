@@ -9,7 +9,7 @@ import SwiftUI
 
 /// Colors from the home page Figma
 enum HomeColor {
-    static let background = Color(hex: 0xFCF6E3)
+    static let background = Color.white
     static let purple = Color(hex: 0x4F4A7A)
     static let text = Color(hex: 0x1F1F24)
     static let olive = Color(hex: 0xA6B36A)
@@ -220,7 +220,7 @@ struct HomeView: View {
         .foregroundStyle(tint)
         .frame(maxWidth: .infinity, minHeight: 120)
         .background(fill, in: RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(HomeColor.border.opacity(0.5)))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(HomeColor.border))
     }
 
     @ViewBuilder

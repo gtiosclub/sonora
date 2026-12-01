@@ -12,6 +12,7 @@ enum DrillCompletionService {
         let drill: Drill
         let xp: Int
         let streak: StreakService.Result
+        let newBadges: [AchievementDefinition]
     }
 
     /// - Parameters:
@@ -63,6 +64,10 @@ enum DrillCompletionService {
             recordingIsVideo: recordingPath == nil ? nil : recordingIsVideo
         )
 
+        let previousBadgeIDs = Set(
+            ((try? await AchievementService.fetchEarned(userId: userId)) ?? []).map(\.achievementId)
+        )
+
         // Users/{uid}/Drills/{drillId}
         try Firestore.firestore()
             .collection("Users").document(userId)
@@ -73,7 +78,14 @@ enum DrillCompletionService {
         try await UserProgressService.recordDrillCompletion(drill)
         let streak = try await StreakService.recordDrill(userId: userId, at: date)
 
-        return Outcome(drill: drill, xp: XPService.drillXP(for: drill), streak: streak)
+        let currentBadgeIDs = Set(
+            ((try? await AchievementService.fetchEarned(userId: userId)) ?? []).map(\.achievementId)
+        )
+        let newBadges = AchievementCatalog.all.filter {
+            currentBadgeIDs.contains($0.id) && !previousBadgeIDs.contains($0.id)
+        }
+
+        return Outcome(drill: drill, xp: XPService.drillXP(for: drill), streak: streak, newBadges: newBadges)
     }
 
     /// The user's completed drills (Users/{uid}/Drills), newest first.
