@@ -76,6 +76,7 @@ enum AchievementService {
         case .sessions:   totals.sessions
         case .drills:     totals.drills
         case .weeklyWins: totals.weeklyWins
+        case .streak:     0 // streak badges come from StreakAchievementService
         }
     }
 }

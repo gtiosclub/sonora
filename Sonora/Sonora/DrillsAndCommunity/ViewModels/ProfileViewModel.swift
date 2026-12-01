@@ -57,8 +57,17 @@ final class ProfileViewModel: ObservableObject {
     var handle: String { "@\(profile.username)" }
     var initials: String { profile.initials }
     
-    var allBadges: [AchievementDefinition] { AchievementCatalog.all }
-    func isEarned(_ badge: AchievementDefinition) -> Bool { earnedIDs.contains(badge.id) }
+    /// Highest streak badge tier held (5, 10, 15...), 0 for none.
+    @Published private(set) var streakTier = 0
+
+    var allBadges: [AchievementDefinition] {
+        AchievementCatalog.all + AchievementCatalog.streakBadges(heldTier: streakTier)
+    }
+    /// Streak badges count as earned up to the tier the current streak reached
+    /// (one is held at a time, and it goes when the streak breaks).
+    func isEarned(_ badge: AchievementDefinition) -> Bool {
+        badge.category == .streak ? badge.target <= streakTier : earnedIDs.contains(badge.id)
+    }
 
     /// Completed sessions, counted from the same list Past sessions shows.
     /// Falls back to the stored profile total until it loads.
@@ -131,6 +140,21 @@ final class ProfileViewModel: ObservableObject {
         // wouldn't show otherwise.
         if let latest = try? await UserService.getStreak(userID: profile.id) {
             streak = latest
+        }
+
+        // Streak badge: bring it in line with the streak (catches up a missed sync),
+        // then read the one held.
+        do {
+            try await StreakAchievementService.syncStreakAchievement(userId: profile.id, streak: streak)
+        } catch {
+            print("Streak badge sync failed: \(error.localizedDescription)")
+        }
+        do {
+            let held = try await StreakAchievementService.fetchStreakAchievement(userId: profile.id)
+            streakTier = held.flatMap(StreakAchievementService.streakAchievement(for:))?.target ?? 0
+        } catch {
+            // Couldn't read it: go by the streak itself.
+            streakTier = StreakAchievementService.streakAchievement(for: streak)?.target ?? 0
         }
 
         // The same totals the badges are measured against, so a count shown here
