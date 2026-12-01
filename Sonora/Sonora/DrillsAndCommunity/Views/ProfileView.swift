@@ -128,9 +128,7 @@ struct ProfileView: View {
                                 Button {
                                     selectedBadge = badge
                                 } label: {
-                                    BadgeView(emoji: badge.emoji,
-                                              name: badge.name,
-                                              earned: earned)
+                                    BadgeView(badge: badge, earned: earned)
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityValue(earned ? "Earned" : "Not earned")
