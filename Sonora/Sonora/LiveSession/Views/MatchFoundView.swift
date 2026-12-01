@@ -30,156 +30,69 @@ struct MatchFoundView: View {
         guard let currentUserID = auth.userID else { return nil }
         return session.participants.first { $0 != currentUserID }
     }
+    
+    
     var body: some View {
-        AppLayout {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    Text("It's a Match!")
-                        .font(.system(size: 28, weight: .bold))
-                        .foregroundColor(
-                            Color(
-                                red: 36.0 / 255,
-                                green: 36.0 / 255,
-                                blue: 36.0 / 255
-                            )
-                        )
-                    
-                    OutlinedCard {
-                        VStack(spacing: 14) {
-                            Image(systemName: "person.crop.square")
-                                .font(.system(size: 55))
-                            
-                            Text(
-                                session.opponentType == .ai
-                                ? "AI Practice Partner"
-                                : opponentName ?? (
-                                    isLoadingOpponent ? "Loading opponent..." : "Opponent unavailable"
-                                )
-                            )
-                            .font(.headline)
-                            if session.opponentType == .human {
-                                Button {
-                                    showOpponentProfile = true
-                                } label: {
-                                    HStack(spacing: 6) {
-                                        Text("View Opponent Profile")
-                                        Image(systemName: "arrow.up.right")
-                                    }
-                                    .font(.subheadline)
-                                    .fontWeight(.semibold)
-                                    .foregroundStyle(.black)
-                                    .padding(.vertical, 8)
-                                    .padding(.horizontal, 14)
-                                    .background(Color.gray.opacity(0.12))
-                                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                                }
-                            }
-                            
-                            HStack(spacing: 8) {
-                                Image(systemName: "checkmark.seal.fill")
-                                    .foregroundColor(
-                                        Color(red: 80.0 / 255, green: 78.0 / 255, blue: 118.0 / 255)
-                                    )
+        AppLayout(backgroundColor: HomeColor.background) {
+            VStack(spacing: 0) {
 
-                                Text(session.prompt ?? "You're both practicing clear, confident interview answers.")
-                                    .font(.caption)
-                                    .foregroundColor(
-                                        Color(red: 36.0 / 255, green: 36.0 / 255, blue: 36.0 / 255)
-                                    )
-                            }
-                            .padding(12)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(
-                                Color(red: 196.0 / 255, green: 195.0 / 255, blue: 227.0 / 255)
-                                    .opacity(0.35)
-                            )
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                            
-                            HStack {
-                                matchTag("Intermediate Speaker")
-                                matchTag("10 mins")
-                            }
-                            
-                            matchTag(session.mode.displayName)
-                            
-                            Text("Both participants need to accept before the session starts.")
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 15) {
+                        // Match header
+                        matchHeader
+
+                        // Opponent card
+                        opponentCard
+
+                        // Session rules
+                        sessionRules
+
+                        if hasAccepted {
+                            acceptedStatus
+                        }
+
+                        if let actionError {
+                            Text(actionError)
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: .infinity)
-                    }.background(Color.white)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12)
-                                .stroke(
-                                    Color(
-                                        red: 196.0 / 255,
-                                        green: 195.0 / 255,
-                                        blue: 227.0 / 255
-                                    ),
-                                    lineWidth: 1
-                                )
-                        )
-                    
-                    Text("SESSION RULES")
-                        .font(.caption)
-                        .foregroundColor(.gray)
-                    
-                    ruleRow("Take turns. Each person gets 4 minutes to practice.")
-                    ruleRow("Be specific. Share one useful note after each turn.")
-                    ruleRow("Keep it kind. This is a judgment-free practice space.")
-                    
-                    if hasAccepted {
-                        HStack(spacing: 10) {
-                            ProgressView()
-                            Text("Waiting for the other participant to accept…")
-                                .font(.subheadline)
+                                .foregroundStyle(.red)
                         }
                     }
-                    
-                    if let actionError {
-                        Text(actionError)
-                            .font(.caption)
-                            .foregroundStyle(.red)
-                    }
-                    
-                    
-                    Text(hasAccepted ? "You accepted this session." : "Accept to start the session.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    
+                    .padding(.bottom, 20)
+                }
+                .scrollIndicators(.hidden)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                // Fixed actions, outside ScrollView
+                VStack(spacing: 8) {
+                    Text(
+                        hasAccepted
+                        ? "You accepted this session."
+                        : "Ready? Accept to start practicing."
+                    )
+                    .font(.system(size: 12))
+                    .foregroundStyle(HomeColor.text.opacity(0.6))
+
                     PrimaryButton(
-                        title: isSubmitting ? "Please wait…" : (hasAccepted ? "Accepted" : "Start"),
+                        title: isSubmitting
+                            ? "Please wait..."
+                            : (hasAccepted ? "Accepted" : "Start session"),
                         action: acceptInvitation,
-                        backgroundColor: Color(
-                            red: 80.0 / 255,
-                            green: 78.0 / 255,
-                            blue: 118.0 / 255
-                        )
+                        backgroundColor: HomeColor.purple
                     )
                     .disabled(isSubmitting || hasAccepted)
-                    
+
                     Button(action: declineInvitation) {
-                        Text("Decline")
-                            .font(.system(size: 16))
-                            .foregroundColor(
-                                Color(red: 80.0 / 255, green: 78.0 / 255, blue: 118.0 / 255)
-                            )
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .background(Color.white)
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 6)
-                                    .stroke(
-                                        Color(red: 80.0 / 255, green: 78.0 / 255, blue: 118.0 / 255),
-                                        lineWidth: 1
-                                    )
-                            }
+                        Text("Decline invitation")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(HomeColor.purple)
+                            .padding(.vertical, 6)
                     }
-                    .buttonStyle(.plain)
                     .disabled(isSubmitting)
                 }
+                .padding(.top, 12)
+                .background(HomeColor.background)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .navigationBarBackButtonHidden(true)
         .onAppear {
@@ -191,112 +104,357 @@ struct MatchFoundView: View {
             sessionListener?.remove()
             sessionListener = nil
         }
-        // Keyed on the opponent's id so it runs again if that wasn't known at first.
         .task(id: opponentID) {
             if session.opponentType == .human {
                 await loadOpponent()
             }
         }
         .sheet(isPresented: $showOpponentProfile) {
-            NavigationStack {
+            opponentProfileSheet
+        }
+    }
+    
+    private var matchHeader: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 7) {
+                Image(systemName: "sparkles")
+                    .foregroundStyle(HomeColor.olive)
+
+                Text("MATCH FOUND")
+                    .font(.system(size: 12, weight: .bold))
+                    .tracking(2)
+                    .foregroundStyle(HomeColor.olive)
+
+                Image(systemName: "sparkles")
+                    .foregroundStyle(HomeColor.olive)
+            }
+
+            Text("It's a Match!")
+                .font(.system(size: 30, weight: .bold))
+                .foregroundStyle(HomeColor.purple)
+
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 12)
+        .padding(.bottom, 4)
+    }
+    
+    
+    private var opponentCard: some View {
+        VStack(spacing: 16) {
+
+            // Avatar
+            UserAvatar(userId: opponentID, size: 88) {
+                Image(systemName: "person.crop.circle.fill")
+                    .font(.system(size: 76))
+                    .foregroundStyle(HomeColor.purple)
+                    .padding(8)
+                    .background(
+                        HomeColor.lavender.opacity(0.3),
+                        in: Circle()
+                    )
+            }
+            // Name
+            VStack(spacing: 5) {
+                Text(
+                    session.opponentType == .ai
+                    ? "AI Practice Partner"
+                    : opponentName ?? (
+                        isLoadingOpponent
+                        ? "Finding your partner..."
+                        : "Your practice partner"
+                    )
+                )
+                .font(.system(size: 21, weight: .bold))
+                .foregroundStyle(HomeColor.text)
+                .multilineTextAlignment(.center)
+
+                Text(
+                    session.opponentType == .ai
+                    ? "Always ready to help you improve"
+                    : "Your conversation partner"
+                )
+                .font(.system(size: 13))
+                .foregroundStyle(HomeColor.text.opacity(0.6))
+            }
+
+            // View profile
+            if session.opponentType == .human {
+                Button {
+                    showOpponentProfile = true
+                } label: {
+                    HStack(spacing: 6) {
+                        Text("View profile")
+                        Image(systemName: "arrow.up.right")
+                    }
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(HomeColor.purple)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 9)
+                    .background(
+                        HomeColor.lavender.opacity(0.35),
+                        in: Capsule()
+                    )
+                }
+                .disabled(opponentID == nil || isLoadingOpponent)
+            }
+
+            // Shared practice prompt
+            HStack(spacing: 12) {
+                Image(systemName: "checkmark.seal.fill")
+                    .font(.system(size: 23))
+                    .foregroundStyle(HomeColor.purple)
+
+                Text(
+                    session.prompt
+                    ?? "You're both practicing clear, confident interview answers."
+                )
+                .font(.system(size: 14))
+                .foregroundStyle(HomeColor.text)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(15)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                HomeColor.lavender.opacity(0.4),
+                in: RoundedRectangle(cornerRadius: 14)
+            )
+
+            // Session details
+            HStack(spacing: 8) {
+                matchTag("10 mins")
+                matchTag(session.mode.displayName)
+            }
+            .frame(maxWidth: .infinity)
+            .multilineTextAlignment(.center)
+
+            Text("Both participants need to accept before the session starts.")
+                .font(.system(size: 12))
+                .foregroundStyle(HomeColor.text.opacity(0.55))
+                .multilineTextAlignment(.center)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity)
+        .background(Color.white, in: RoundedRectangle(cornerRadius: 22))
+        .overlay(
+            RoundedRectangle(cornerRadius: 22)
+                .stroke(HomeColor.lavender, lineWidth: 1.5)
+        )
+        .shadow(
+            color: HomeColor.purple.opacity(0.06),
+            radius: 10,
+            y: 4
+        )
+    }
+    
+    private var sessionRules: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 9) {
+                Image(systemName: "heart.text.square.fill")
+                    .font(.system(size: 20))
+                    .foregroundStyle(HomeColor.olive)
+
+                Text("Session Rules")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(HomeColor.text)
+            }
+
+            VStack(alignment: .leading, spacing: 15) {
+                ruleRow(
+                    "Take turns. Listen and Observe when the other person is speaking."
+                )
+
+                ruleRow(
+                    "Be specific. Share one useful note after each turn."
+                )
+
+                ruleRow(
+                    "Keep it kind. This is a judgment-free practice space."
+                )
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            HomeColor.olive.opacity(0.12),
+            in: RoundedRectangle(cornerRadius: 20)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 20)
+                .stroke(HomeColor.olive.opacity(0.2), lineWidth: 1)
+        )
+    }
+    
+    private var acceptedStatus: some View {
+        HStack(spacing: 12) {
+            ProgressView()
+                .tint(HomeColor.olive)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text("You're all set!")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(HomeColor.text)
+
+                Text("Waiting for your partner to accept...")
+                    .font(.system(size: 13))
+                    .foregroundStyle(HomeColor.text.opacity(0.65))
+            }
+
+            Spacer()
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity)
+        .background(
+            HomeColor.olive.opacity(0.15),
+            in: RoundedRectangle(cornerRadius: 15)
+        )
+    }
+    
+    private var opponentProfileSheet: some View {
+        NavigationStack {
             ScrollView {
-                VStack(spacing: 20) {
-                    Image(systemName: "person.crop.circle.fill")
-                        .font(.system(size: 65))
-                        .foregroundStyle(.gray)
+                VStack(spacing: 24) {
 
-                    Text(opponentName ?? "Opponent")
-                        .font(.title2)
-                        .bold()
+                    // Profile header
+                    VStack(spacing: 10) {
+                        Image(systemName: "person.crop.circle.fill")
+                            .font(.system(size: 82))
+                            .foregroundStyle(HomeColor.purple)
+                            .padding(10)
+                            .background(
+                                HomeColor.lavender.opacity(0.3),
+                                in: Circle()
+                            )
 
+                        Text(opponentName ?? "Your practice partner")
+                            .font(.system(size: 23, weight: .bold))
+                            .foregroundStyle(HomeColor.text)
+                            .multilineTextAlignment(.center)
+
+                        Text("YOUR PRACTICE PARTNER")
+                            .font(.system(size: 11, weight: .bold))
+                            .tracking(1.5)
+                            .foregroundStyle(HomeColor.olive)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 12)
+
+                    // Skills
+                    VStack(spacing: 16) {
+                        VStack(spacing: 5) {
+                            Text("Speaking Skills")
+                                .font(.system(size: 20, weight: .bold))
+                                .foregroundStyle(HomeColor.purple)
+
+                            Text("A snapshot of their communication skills")
+                                .font(.system(size: 13))
+                                .foregroundStyle(HomeColor.text.opacity(0.6))
+                                .multilineTextAlignment(.center)
+                        }
+
+                        if isLoadingOpponent {
+                            ProgressView("Loading speaking skills...")
+                                .padding(30)
+                        } else if let opponentError {
+                            Text(opponentError)
+                                .font(.system(size: 14))
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                                .padding(20)
+                        } else if let skills = opponentSkills {
+                            VStack(spacing: 12) {
+                                skillCard(title: "Content", skill: skills.content)
+                                skillCard(title: "Clarity", skill: skills.clarity)
+                                skillCard(title: "Confidence", skill: skills.confidence)
+                                skillCard(title: "Engaging", skill: skills.engaging)
+                            }
+                        } else {
+                            Text("No speaking skill data available yet.")
+                                .font(.system(size: 14))
+                                .foregroundStyle(.secondary)
+                                .padding(20)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(18)
+                    .background(
+                        Color.white,
+                        in: RoundedRectangle(cornerRadius: 22)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 22)
+                            .stroke(HomeColor.lavender, lineWidth: 1.5)
+                    )
+
+                    // Full profile button
                     if let opponentID {
                         NavigationLink {
                             UserProfileDestination(userId: opponentID)
                         } label: {
-                            HStack(spacing: 6) {
-                                Text("See full profile")
-                                Image(systemName: "chevron.right")
-                            }
-                            .font(.subheadline)
-                            .fontWeight(.semibold)
-                        }
-                    }
+                            HStack(spacing: 10) {
+                                Image(systemName: "person.text.rectangle")
 
-                    Text("Speaking Skills")
-                        .font(.headline)
-                    if isLoadingOpponent {
-                        ProgressView("Loading opponent's skills...")
-                            .padding()
-                    } else if let opponentError = opponentError {
-                        VStack(spacing: 10) {
-                            Image(systemName: "exclamationmark.triangle")
-                                .font(.title2)
-                                .foregroundStyle(.orange)
-                            
-                            Text(opponentError)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .multilineTextAlignment(.center)
+                                Text("View full profile")
+
+                                Spacer()
+
+                                Image(systemName: "arrow.up.right")
+                            }
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 18)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 54)
+                            .background(
+                                HomeColor.purple,
+                                in: RoundedRectangle(cornerRadius: 15)
+                            )
                         }
-                        .padding()
-                    } else if let skills = opponentSkills {
-                        VStack(spacing: 12) {
-                            skillCard(title: "Content", skill: skills.content)
-                            skillCard(title: "Clarity", skill: skills.clarity)
-                            skillCard(title: "Confidence", skill: skills.confidence)
-                            skillCard(title: "Engaging", skill: skills.engaging)
-                        }
-                    } else {
-                        Text("No skill profile available yet.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
                     }
-                    
-                    Spacer()
                 }
-                .padding(24)
-                .padding(.top, 20)
+                .padding(20)
+                .padding(.bottom, 25)
             }
-            .toolbar(.hidden, for: .navigationBar)
+            .background(HomeColor.background.ignoresSafeArea())
+            .navigationTitle("Partner Profile")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") {
+                        showOpponentProfile = false
+                    }
+                    .foregroundStyle(HomeColor.purple)
+                }
             }
-            .presentationDetents([.medium, .large])
         }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
     }
-    
-    
     
     // Reusable tags from the original match screen.
     private func matchTag(_ text: String) -> some View {
         Text(text)
-            .font(.caption2)
-            .fontWeight(.medium)
-            .foregroundColor(Color(red: 36/255, green: 36/255, blue: 36/255))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(HomeColor.text)
+            .padding(.horizontal, 13)
+            .padding(.vertical, 9)
             .background(
-                Color(
-                    red: 163/255,
-                    green: 181/255,
-                    blue: 101/255
-                )
+                HomeColor.olive.opacity(0.22),
+                in: Capsule()
             )
-            .clipShape(Capsule())
     }
-    
-    // Reusable session-rule row from the original match screen.
+
     private func ruleRow(_ text: String) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "checkmark.circle.fill")
-                .foregroundColor(
-                    Color(
-                        red: 163.0 / 255,
-                        green: 181.0 / 255,
-                        blue: 101.0 / 255
-                    )
-                )
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "checkmark.seal.fill")
+                .font(.system(size: 20))
+                .foregroundStyle(HomeColor.olive)
+                .frame(width: 25)
 
             Text(text)
-                .font(.subheadline)
+                .font(.system(size: 14))
+                .foregroundStyle(HomeColor.text)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
     
@@ -358,32 +516,41 @@ struct MatchFoundView: View {
     
     
 
-    
     private func skillCard(title: String, skill: Skill) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(title)
-                    .font(.headline)
-                
-                Spacer()
-                
-                Text("\(skill.score)/100")
-                    .font(.headline)
-            }
-            
-            ProgressView(value: Double(skill.score), total: 100)
-                .tint(.black)
-            
-            Text(skill.summary.isEmpty
-                 ? "No feedback available yet."
-                 : skill.summary)
-            .font(.caption)
-            .foregroundStyle(.secondary)
+        VStack(spacing: 9) {
+            Text(title)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(HomeColor.text)
+
+            Text("\(skill.score)/100")
+                .font(.system(size: 22, weight: .bold))
+                .foregroundStyle(HomeColor.purple)
+
+            ProgressView(
+                value: Double(skill.score),
+                total: 100
+            )
+            .tint(HomeColor.olive)
+            .frame(maxWidth: 180)
+
+            Text(
+                skill.summary.isEmpty
+                    ? "No feedback available yet."
+                    : skill.summary
+            )
+            .font(.system(size: 12))
+            .foregroundStyle(HomeColor.text.opacity(0.65))
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
         }
-        .padding()
-        .background(Color.gray.opacity(0.1))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .frame(maxWidth: .infinity)
+        .padding(15)
+        .background(
+            HomeColor.lavender.opacity(0.22),
+            in: RoundedRectangle(cornerRadius: 15)
+        )
     }
+    
     private func loadOpponent() async {
         guard let opponentID = opponentID else {
             // Not known yet; .task(id:) runs this again once it is.
