@@ -26,6 +26,7 @@ struct LiveSessionView: View {
     @State private var isEnding = false
     @State private var sessionListener: ListenerRegistration?   // import FirebaseFirestore
     @State private var showFeedback = false
+    @State private var showAnalysis = false
     
     private var channelName: String {
         "sonora-\(session.id)"
@@ -91,7 +92,7 @@ struct LiveSessionView: View {
         }
         .navigationTitle("Session")
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $showFeedback, onDismiss: { dismiss() }) {
+        .sheet(isPresented: $showFeedback, onDismiss: { showAnalysis = true }) {
             OpponentFeedbackSheet(
                 sessionId: session.id,
                 raterId: currentUserId,
@@ -99,6 +100,16 @@ struct LiveSessionView: View {
                 onFinish: { showFeedback = false }
             )
             .interactiveDismissDisabled()
+        }
+        // After the session (and opponent rating, for human partners), review the analysis.
+        // The analysis run saves scores onto the session, so Home/Progress/Drills update.
+        .fullScreenCover(isPresented: $showAnalysis) {
+            NavigationStack {
+                LiveSessionAnalysisView(session: session, userID: currentUserId) {
+                    showAnalysis = false
+                    dismiss()
+                }
+            }
         }
         .task {
             if session.opponentType == .human, let id = opponentID {
@@ -148,9 +159,9 @@ struct LiveSessionView: View {
 
     private func presentFeedback() {
         if session.opponentType == .human {
-            showFeedback = true
+            showFeedback = true          // rate the opponent, then analysis (sheet's onDismiss)
         } else {
-            dismiss()          // no human opponent to rate
+            showAnalysis = true          // no human opponent to rate; go straight to analysis
         }
     }
 }

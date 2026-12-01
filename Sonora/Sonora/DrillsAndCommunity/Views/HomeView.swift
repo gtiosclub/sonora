@@ -26,6 +26,9 @@ struct HomeView: View {
     @State private var viewModel = HomeViewModel()
     @State private var showPairing = false
     @State private var showDeveloperTools = false
+    /// Skips the first `onAppear` (the `.task` already loads then); reloads on later
+    /// reappears, e.g. returning from a just-finished session.
+    @State private var hasAppeared = false
 
     var body: some View {
         ScrollView {
@@ -54,6 +57,14 @@ struct HomeView: View {
         .toolbar(.hidden, for: .navigationBar)
         .task(id: auth.userID) {
             if let userId = auth.userID { await viewModel.load(userId: userId) }
+        }
+        .onAppear {
+            // Refresh when coming back to Home (the `.task` only re-runs when userID changes),
+            // so a session or drill finished elsewhere shows up without relaunching.
+            if hasAppeared, let userId = auth.userID {
+                Task { await viewModel.load(userId: userId) }
+            }
+            hasAppeared = true
         }
         .fullScreenCover(isPresented: $showPairing) { PairingSetupView() }
         .sheet(isPresented: $showDeveloperTools) { ContentView() }
