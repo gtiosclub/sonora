@@ -9,7 +9,7 @@ import SwiftUI
 
 /// Colors from the home page Figma
 enum HomeColor {
-    static let background = Color(hex: 0xFCF6E3)
+    static let background = Color.white
     static let purple = Color(hex: 0x4F4A7A)
     static let text = Color(hex: 0x1F1F24)
     static let olive = Color(hex: 0xA6B36A)
@@ -220,7 +220,7 @@ struct HomeView: View {
         .foregroundStyle(tint)
         .frame(maxWidth: .infinity, minHeight: 120)
         .background(fill, in: RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(HomeColor.border.opacity(0.5)))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(HomeColor.border))
     }
 
     @ViewBuilder
@@ -230,7 +230,7 @@ struct HomeView: View {
                 showRecentAnalysis = true
             } label: {
                 HStack(spacing: 14) {
-                    Tuxley(mood: TuxleyMood(score: session.averageScore ?? 70))
+                    Tuxley(mood: TuxleyMood(score: session.averageScore(for: auth.userID) ?? 70))
                         .padding(6)
                         .frame(width: 44, height: 44)
                         .background(HomeColor.background, in: Circle())
@@ -238,7 +238,7 @@ struct HomeView: View {
                         Text("\(session.mode.homeTitle) · \(session.dayText)")
                             .font(.system(size: 14, weight: .bold))
                             .foregroundStyle(HomeColor.purple)
-                        Text(session.detailText)
+                        Text(session.detailText(for: auth.userID))
                             .font(.caption)
                             .foregroundStyle(HomeColor.inactive)
                     }
@@ -320,9 +320,10 @@ private extension Session.Mode {
 }
 
 private extension Session {
-    /// Average of the 4 skill scores (0-100)
-    var averageScore: Int? {
-        guard let s = sessionSkillScore else { return nil }
+    /// Average of the 4 skill scores (0-100) for a participant. Resolves per user so a
+    /// debate shows the viewer's own scores; nil when the session isn't scored for them.
+    func averageScore(for userID: String?) -> Int? {
+        guard let s = skillScore(for: userID) else { return nil }
         return (s.content.score + s.engagement.score + s.clarity.score + s.confidence.score) / 4
     }
 
@@ -335,11 +336,11 @@ private extension Session {
     }
 
     /// "Tech · 12 min · 3/5"
-    var detailText: String {
+    func detailText(for userID: String?) -> String {
         [
             topic.map { "\($0)".capitalized },
             durationSeconds.map { "\(max(1, Int($0) / 60)) min" },
-            averageScore.map { "\(Int((Double($0) / 20).rounded()))/5" }
+            averageScore(for: userID).map { "\(Int((Double($0) / 20).rounded()))/5" }
         ]
         .compactMap { $0 }
         .joined(separator: " · ")

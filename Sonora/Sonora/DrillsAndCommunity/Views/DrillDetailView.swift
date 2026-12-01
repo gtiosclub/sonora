@@ -43,6 +43,9 @@ struct DrillDetailView: View {
     @State private var pendingFeedback: DrillFeedback?
     /// Set when a drill is finished; pushes the feedback screen.
     @State private var feedback: DrillFeedback?
+    /// Badge just earned (shown between recording and feedback).
+    @State private var unlockedBadge: AchievementDefinition?
+    @State private var unlockedBadgeXP: Int = 0
 
     init(
         session: Session? = nil,
@@ -152,7 +155,8 @@ struct DrillDetailView: View {
         .background(HomeColor.background.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .fullScreenCover(item: $recorderRequest, onDismiss: {
-            // Push the feedback once the recorder is gone, not while it's closing.
+            // Badge popup takes priority; feedback waits until it dismisses.
+            if unlockedBadge != nil { return }
             if let pendingFeedback {
                 feedback = pendingFeedback
                 self.pendingFeedback = nil
@@ -162,6 +166,10 @@ struct DrillDetailView: View {
                 let initial = auth.currentUser?.username.first.map { String($0).uppercased() }
                 // This drill counts toward today's goal (one a day, see StreakService).
                 pendingFeedback = .make(from: outcome, userInitial: initial, dailyGoalCompleted: 1)
+                if let badge = outcome.newBadges.first {
+                    unlockedBadge = badge
+                    unlockedBadgeXP = outcome.xp
+                }
                 // The streak was saved to Firestore; reload the signed-in user so
                 // Home, Practice and Profile show the new streak.
                 Task { await auth.refreshCurrentUser() }
@@ -182,10 +190,34 @@ struct DrillDetailView: View {
             guard retryPending else { return }
             retryPending = false
             Task {
-                // Let the feedback screen finish closing before presenting the recorder.
                 try? await Task.sleep(for: .milliseconds(450))
                 recorderRequest = recordingRequest
             }
+        }
+        .overlay {
+            if let badge = unlockedBadge {
+                BadgeUnlockedView(
+                    badge: badge,
+                    xpEarned: unlockedBadgeXP,
+                    onViewBadge: {
+                        dismissBadgeAndShowFeedback()
+                    },
+                    onKeepGoing: {
+                        dismissBadgeAndShowFeedback()
+                    }
+                )
+                .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                .zIndex(1)
+            }
+        }
+        .animation(.easeOut(duration: 0.3), value: unlockedBadge == nil)
+    }
+
+    private func dismissBadgeAndShowFeedback() {
+        unlockedBadge = nil
+        if let pendingFeedback {
+            feedback = pendingFeedback
+            self.pendingFeedback = nil
         }
     }
 

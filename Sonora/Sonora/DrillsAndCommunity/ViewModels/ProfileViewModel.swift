@@ -77,8 +77,8 @@ final class ProfileViewModel: ObservableObject {
 
     var sessionsText: String { "\(completedSessions ?? profile.totalSessions)" }
 
-    var levelText: String { "T\(xpLevel.tier) L\(xpLevel.level)" }
-    var xpProgressText: String { "\(xpLevel.xpIntoLevel)/\(xpLevel.xpForLevel)" }
+    var levelText: String { "\((xpLevel.tier - 1) * 10 + xpLevel.level)" }
+    var xpProgressText: String { "\(totalXP)" }
 
     var streakText: String { "\(streak) day\(streak == 1 ? "" : "s")" }
 
