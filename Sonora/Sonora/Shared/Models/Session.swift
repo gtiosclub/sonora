@@ -33,6 +33,10 @@ struct Session: Identifiable, Codable, Equatable {
     var videos: [String: String]?
     var transcript: String? // transcript of the video
     
+    var roles: [String: String]?
+    var turnIndex: Int?
+    var turnStartedAt: Date?
+    
     enum Mode: String, Codable {
         case interview, debate, speech
 
