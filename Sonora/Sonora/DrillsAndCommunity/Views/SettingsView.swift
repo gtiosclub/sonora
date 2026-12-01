@@ -30,7 +30,9 @@ struct SettingsView: View {
     let initials: String
     let makeEditViewModel: () -> EditProfileViewModel
 
+    @Environment(AuthManager.self) private var auth
     @State private var route: SettingsRoute?
+    @State private var showSignOutConfirmation = false
 
     private let sections: [(title: String, rows: [SettingsRoute])] = [
         ("Account", [.editProfile, .changePassword, .email]),
@@ -77,6 +79,18 @@ struct SettingsView: View {
                         }
                     }
                 }
+                Button { showSignOutConfirmation = true } label: {
+                    HStack {
+                        Image(systemName: "rectangle.portrait.and.arrow.right")
+                        Text("Log Out")
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.red)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(RoundedRectangle(cornerRadius: 14).fill(Color.red.opacity(0.08)))
+                }
+                .buttonStyle(.plain)
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
@@ -84,6 +98,12 @@ struct SettingsView: View {
         .fontDesign(.rounded)
         .background(ProfilePalette.softBeige.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
+        .alert("Log Out", isPresented: $showSignOutConfirmation) {
+            Button("Log Out", role: .destructive) { try? auth.signOut() }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("Are you sure you want to log out?")
+        }
         .navigationDestination(item: $route) { route in
             switch route {
             case .editProfile:

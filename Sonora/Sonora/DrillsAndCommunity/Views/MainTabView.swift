@@ -62,7 +62,7 @@ struct MainTabView: View {
         Group {
             switch tab {
             case .home:
-                NavigationStack { HomeView() }
+                NavigationStack { HomeView(onProfileTapped: { tab = .profile }) }
             case .practice:
                 NavigationStack { QuickStartView() }
             case .community:

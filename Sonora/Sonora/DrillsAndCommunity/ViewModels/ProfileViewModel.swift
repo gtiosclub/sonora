@@ -23,6 +23,8 @@ final class ProfileViewModel: ObservableObject {
     @Published private(set) var earnedIDs: Set<String> = []
     @Published private(set) var totalXP: Int = 0
     @Published private(set) var xpLevel: XPLevel = XPLevel(tier: 1, level: 1, xpIntoLevel: 0, xpForLevel: 1)
+    @Published private(set) var completedDrills: Int = 0
+    @Published private(set) var completedSessions: Int = 0
 
     // MARK: - Navigation state (the view binds to these)
     @Published var showEditProfile = false
@@ -60,7 +62,7 @@ final class ProfileViewModel: ObservableObject {
     var allBadges: [AchievementDefinition] { AchievementCatalog.all }
     func isEarned(_ badge: AchievementDefinition) -> Bool { earnedIDs.contains(badge.id) }
 
-    var sessionsText: String { "\(profile.totalSessions)" }
+    var sessionsText: String { "\(completedSessions)" }
 
     var levelText: String { "T\(xpLevel.tier) L\(xpLevel.level)" }
     var xpProgressText: String { "\(xpLevel.xpIntoLevel)/\(xpLevel.xpForLevel)" }
@@ -74,7 +76,7 @@ final class ProfileViewModel: ObservableObject {
     // New in v2 design (requires UserProfile.pronouns and UserProfile.totalDrills)
     var pronouns: String { profile.pronouns }
     var bio: String { profile.bio }
-    var drillsText: String { "\(profile.totalDrills)" }
+    var drillsText: String { "\(completedDrills)" }
 
     // MARK: - Recency-weighted skill averages
     // Linear weight: session at index i gets weight (i+1), so the most recent
@@ -114,11 +116,17 @@ final class ProfileViewModel: ObservableObject {
             errorMessage = "Couldn't load your profile."
         }
 
+        if let progress = try? await UserProgressService.fetch(for: profile.id) {
+            completedDrills = progress.completedDrills
+            completedSessions = progress.completedSessions
+            totalXP = progress.lifetimeXP
+        } else {
+            totalXP = (try? await XPService.fetchXP(for: profile.id)) ?? 0
+        }
+        xpLevel = XPService.level(for: totalXP)
+
         let earned = (try? await AchievementService.fetchEarned(userId: profile.id)) ?? []
         earnedIDs = Set(earned.map(\.achievementId))
-
-        totalXP = (try? await XPService.fetchXP(for: profile.id)) ?? 0
-        xpLevel = XPService.level(for: totalXP)
 
         if let scores = try? await SessionScoreHistoryStore().history(forUserID: profile.id),
            !scores.isEmpty {

@@ -28,6 +28,7 @@ struct DrillDetailView: View {
     /// rawValues of every drill shown on this screen, so a new one is never a repeat.
     @State private var shownDrills: Set<String>
     @State private var isFindingAnother = false
+    @State private var showRecording = false
     /// Completing the drill (saving it + awarding XP/streak).
     @State private var isCompleting = false
     /// Set when a drill is finished; pushes the feedback screen.
@@ -107,6 +108,7 @@ struct DrillDetailView: View {
                     // finishes the drill (saves it, awards XP/streak) and shows the
                     // feedback screen. Swap for the real recording flow when it lands.
                     Button {
+                        showRecording = true
                         Task { await finishDrill() }
                     } label: {
                         if isCompleting {
@@ -144,6 +146,14 @@ struct DrillDetailView: View {
         }
         .background(HomeColor.background.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
+        .navigationDestination(isPresented: $showRecording) {
+            DrillRecordingView(
+                drill: drill,
+                drillText: drillText,
+                prompt: session?.displayPrompt ?? prompt ?? "",
+                mode: session?.mode ?? starterMode ?? .speech,
+                session: session
+            )
         .navigationDestination(item: $feedback) { feedback in
             DrillFeedbackView(
                 feedback: feedback,

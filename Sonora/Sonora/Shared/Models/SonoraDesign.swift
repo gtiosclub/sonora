@@ -299,10 +299,11 @@ struct ProfileBody<Action: View>: View {
                     .font(.system(size: 28, weight: .bold, design: .rounded))
                     .foregroundStyle(ProfilePalette.deepPlum)
                     .padding(.top, 6)
-                if !data.pronouns.isEmpty {
-                    Text(data.pronouns)
+                if !data.bio.isEmpty {
+                    Text(data.bio)
                         .font(.subheadline)
                         .foregroundStyle(ProfilePalette.secondaryText)
+                        .multilineTextAlignment(.center)
                 }
             }
 
@@ -315,17 +316,6 @@ struct ProfileBody<Action: View>: View {
             action
 
             StatsStrip(level: data.level, xpProgress: data.xpProgress, streak: data.streak)
-
-            ProfileSection(title: "Bio:") {
-                Text(data.bio.isEmpty ? "No bio yet." : data.bio)
-                    .font(.footnote)
-                    .foregroundStyle(data.bio.isEmpty ? ProfilePalette.secondaryText : ProfilePalette.primaryText)
-                    .frame(maxWidth: .infinity, minHeight: 60, alignment: .topLeading)
-                    .padding(12)
-                    .background(RoundedRectangle(cornerRadius: 16).fill(ProfilePalette.cardFill))
-                    .overlay(RoundedRectangle(cornerRadius: 16)
-                        .strokeBorder(ProfilePalette.lavender, lineWidth: 1))
-            }
 
             ProfileSection(title: "Topic Progress:") {
                 HStack(alignment: .top, spacing: 10) {

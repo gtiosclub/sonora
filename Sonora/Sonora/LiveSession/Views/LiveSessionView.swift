@@ -151,9 +151,12 @@ struct LiveSessionView: View {
         agoraManager.leaveChannel()
         if markComplete { try? await completeSession(sessionID: sessionID) }
 
-        // merge + upload runs in the background; the user doesn't wait for it
-        Task.detached { await RecordingFinisher.finish(files: files, sessionID: sessionID,         myID: auth.userID,
-                                                       opponentID: opponentID) }
+        // merge + upload + analysis runs in the background; the user doesn't wait for it
+        let mode = session.mode
+        Task.detached { await RecordingFinisher.finish(files: files, sessionID: sessionID,
+                                                       myID: auth.userID,
+                                                       opponentID: opponentID,
+                                                       mode: mode) }
         presentFeedback()
     }
 

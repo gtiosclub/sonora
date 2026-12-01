@@ -22,6 +22,8 @@ enum HomeColor {
 }
 
 struct HomeView: View {
+    var onProfileTapped: (() -> Void)?
+
     @Environment(AuthManager.self) private var auth
     @State private var viewModel = HomeViewModel()
     @State private var showPairing = false
@@ -92,11 +94,14 @@ struct HomeView: View {
                     .foregroundStyle(HomeColor.purple)
             }
             Spacer()
-            Text(name.prefix(1).uppercased())
-                .font(.headline)
-                .foregroundStyle(HomeColor.olive)
-                .frame(width: 46, height: 46)
-                .background(Color(hex: 0xE9F0DF), in: Circle())
+            Button { onProfileTapped?() } label: {
+                Text(name.prefix(1).uppercased())
+                    .font(.headline)
+                    .foregroundStyle(HomeColor.olive)
+                    .frame(width: 46, height: 46)
+                    .background(Color(hex: 0xE9F0DF), in: Circle())
+            }
+            .buttonStyle(.plain)
         }
     }
 

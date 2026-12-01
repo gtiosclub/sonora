@@ -32,7 +32,8 @@ enum RecordingUploader {
 
 enum RecordingFinisher {
     static func finish(files: RecordedFiles, sessionID: String,
-                       myID: String?, opponentID: String?) async {
+                       myID: String?, opponentID: String?,
+                       mode: Session.Mode) async {
         let merged = FileManager.default.temporaryDirectory
             .appendingPathComponent("\(sessionID)-merged.mp4")
         defer {
@@ -79,5 +80,19 @@ enum RecordingFinisher {
             try await Firestore.firestore().collection("Sessions")
                 .document(sessionID).updateData(updates)
         } catch { print("Firestore update failed:", error) }
+
+        // Run analysis on the user's local video before defer deletes it.
+        // AnalysisReportStore.save persists scores AND awards XP/achievements.
+        if let localVideo = files.local, let userId = myID {
+            do {
+                let result = try await SessionAnalyzer()
+                    .analyze(videoURL: localVideo, speechType: mode.speechType,
+                             sessionID: sessionID)
+                try await AnalysisReportStore()
+                    .save(result.report, sessionID: sessionID, userID: userId)
+            } catch {
+                print("Session analysis failed:", error)
+            }
+        }
     }
 }
