@@ -93,7 +93,7 @@ struct RecentSessionsView: View {
 
     private func sessionRow(_ session: Session) -> some View {
         HStack(spacing: 14) {
-            Tuxley(mood: TuxleyMood(score: session.averageScore(for: userID) ?? 70))
+            Tuxley(mood: TuxleyMood(score: session.overallScore(for: userID) ?? 70))
                 .padding(6)
                 .frame(width: 44, height: 44)
                 .background(HomeColor.background, in: Circle())

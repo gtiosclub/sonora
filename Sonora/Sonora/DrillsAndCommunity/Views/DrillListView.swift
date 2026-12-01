@@ -90,13 +90,14 @@ extension Session {
 }
 
 extension SessionSkillScore {
+    /// The scored skills by name. Content saved as 0 wasn't scored, so it's left out
+    /// (otherwise it would always look like the weakest skill).
     var namedScores: [(name: String, score: Int)] {
-        [
-            ("Content", content.score),
-            ("Clarity", clarity.score),
-            ("Confidence", confidence.score),
-            ("Engagement", engagement.score),
-        ]
+        var list: [(name: String, score: Int)] = []
+        if content.score > 0 { list.append(("Content", content.score)) }
+        list += [("Clarity", clarity.score), ("Confidence", confidence.score),
+                 ("Engagement", engagement.score)]
+        return list
     }
 
     var weakest: (name: String, score: Int)? {
