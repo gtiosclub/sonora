@@ -119,7 +119,7 @@ struct HomeView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 pill("🔥 \(auth.currentUser?.streak ?? 0) day streak", HomeColor.yellow)
-                pill("⚡ \(viewModel.progress?.completedSessions ?? 0) sessions", HomeColor.lavender)
+                pill("⚡ \(viewModel.completedSessionCount) sessions", HomeColor.lavender)
             }
         }
     }
