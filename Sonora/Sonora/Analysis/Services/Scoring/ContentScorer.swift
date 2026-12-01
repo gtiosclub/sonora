@@ -19,6 +19,15 @@ struct ContentScorer {
     /// context window and bound latency on long sessions.
     private static let maxWords = 600
 
+    /// Deterministic decoding so the same transcript always yields the same Content
+    /// score. Greedy sampling "always chooses the most likely token" and "will always
+    /// result in the same output for a given input", and `temperature: 0` sharpens the
+    /// distribution — together they make the score reproducible.
+    private static let deterministicOptions = GenerationOptions(
+        sampling: .greedy,
+        temperature: 0
+    )
+
     /// Structured output: a single 0–100 score, constrained so the model can't
     /// return an out-of-range value.
     @Generable
@@ -42,7 +51,8 @@ struct ContentScorer {
         do {
             let response = try await session.respond(
                 to: "Transcript:\n\(text)",
-                generating: Evaluation.self
+                generating: Evaluation.self,
+                options: Self.deterministicOptions
             )
             return min(max(response.content.score, 0), 100)
         } catch {

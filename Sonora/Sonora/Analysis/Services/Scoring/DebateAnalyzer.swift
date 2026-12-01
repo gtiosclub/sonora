@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import FirebaseFirestore
 
 /// Orchestrates a two-person debate analysis: scores each debater from their own
 /// single-speaker clip, removes pauses that happened while the other person was
@@ -27,13 +28,30 @@ struct DebateAnalyzer {
 
         scored = Self.maskCrossTalkPauses(scored)
 
-        let (winnerID, rationale) = await Self.decideWinner(scored, prompt: prompt)
+        // Real display names for each scored side (in the same order), so the judge and
+        // the winner banner use them instead of "Debater 0/1".
+        let names = await Self.displayNames(for: scored.map { $0.userID })
 
-        let reportSides = scored.map {
-            DebateReport.Side(userID: $0.userID, transcript: $0.result.transcript,
-                              report: $0.result.report, overall: $0.result.overall)
+        let (winnerID, rationale) = await Self.decideWinner(scored, names: names, prompt: prompt)
+
+        let reportSides = scored.enumerated().map { index, entry in
+            DebateReport.Side(userID: entry.userID, transcript: entry.result.transcript,
+                              report: entry.result.report, overall: entry.result.overall,
+                              displayName: names.indices.contains(index) ? names[index] : "")
         }
         return DebateReport(sides: reportSides, winnerUserID: winnerID, rationale: rationale)
+    }
+
+    /// Looks up each userID's `username` from `Users/{uid}`, in the given order. Missing
+    /// lookups yield an empty string, so callers fall back to a generic label.
+    private static func displayNames(for userIDs: [String]) async -> [String] {
+        var names: [String] = []
+        for uid in userIDs {
+            let name = try? await Firestore.firestore().collection("Users")
+                .document(uid).getDocument().get("username") as? String
+            names.append((name ?? nil) ?? "")
+        }
+        return names
     }
 
     /// Drops each side's pause findings that overlap the *other* side's speech, so a
@@ -65,6 +83,7 @@ struct DebateAnalyzer {
 
     private static func decideWinner(
         _ scored: [(userID: String, result: SessionAnalyzer.Result)],
+        names: [String],
         prompt: String?
     ) async -> (userID: String?, rationale: String) {
         guard scored.count == 2 else {
@@ -72,10 +91,10 @@ struct DebateAnalyzer {
         }
         let a = scored[0], b = scored[1]
 
-        // Preferred: on-device judge of the arguments.
+        // Preferred: on-device judge of the arguments, writing its reason with real names.
         let transcripts = scored.map { ContentScorer.condensedText($0.result.transcript) }
         let note: String
-        switch await DebateJudge().decide(transcripts: transcripts, prompt: prompt) {
+        switch await DebateJudge().decide(transcripts: transcripts, names: names, prompt: prompt) {
         case .decided(let index, let reason):
             return (scored[index].userID, reason)
         case .modelUnavailable:

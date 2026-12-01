@@ -21,6 +21,9 @@ struct SessionReviewView: View {
     /// saved onto `Sessions/{sessionID}` so Progress/Home/Drills can read it back.
     /// Nil for throwaway/demo flows that have no real session document.
     var sessionID: String? = nil
+    /// Optional clarifying banner on the feedback screen (e.g. AI debates, which get
+    /// solo delivery feedback rather than a scored winner).
+    var note: String? = nil
 
     // Held in @State so the analysis survives view re-creations: the heavy pipeline
     // runs once in a Task the model owns, instead of being tied to (and cancelled
@@ -37,6 +40,7 @@ struct SessionReviewView: View {
             transcript: model.transcript,
             report: model.report,
             videoURL: videoURL,
+            note: note,
             sessionID: sessionID,
             userID: userID
         )
@@ -114,9 +118,19 @@ final class SessionReviewModel {
             apply(base, speechType: speechType)
         }
 
+        // A live session is also analyzed in the background (RecordingFinisher) on the
+        // original local recording. Wait for that result and reuse it instead of running
+        // the Vision + Content/Summary pipelines a second time here — two analyses at
+        // once contend for the Neural Engine and make both slower. Falls through to
+        // analyzing locally if it never lands (e.g. this device didn't record the clip).
+        guard let videoURL else { return }
+        if let sessionID, let stored = await awaitStored(sessionID: sessionID, timeout: 90) {
+            apply(stored, speechType: speechType)
+            return
+        }
+
         // Then upgrade with the live pipelines (audio + Deepgram + video + content LLM).
         // With a real session, use the cache-aware path (reuses/saves the transcript).
-        guard let videoURL else { return }
         let result: SessionAnalyzer.Result?
         if let sessionID {
             result = try? await analyzer.analyze(videoURL: videoURL, speechType: speechType, sessionID: sessionID)
@@ -150,6 +164,18 @@ final class SessionReviewModel {
         } catch {
             print("Saving analysis results failed: \(error.localizedDescription)")
         }
+    }
+
+    /// Polls for the background analysis's stored report (RecordingFinisher), so a
+    /// freshly finished session reuses it instead of re-analyzing. Returns nil if none
+    /// appears within `timeout`, so the caller can fall back to analyzing locally.
+    private func awaitStored(sessionID: String, timeout: TimeInterval) async -> SessionAnalyzer.Result? {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if let stored = await loadStored(sessionID: sessionID) { return stored }
+            try? await Task.sleep(nanoseconds: 1_500_000_000)   // 1.5s between polls
+        }
+        return nil
     }
 
     /// Rebuilds a previously saved result from the stored report plus the cached

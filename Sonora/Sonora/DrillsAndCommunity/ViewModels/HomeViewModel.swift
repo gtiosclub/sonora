@@ -18,6 +18,10 @@ final class HomeViewModel {
     private(set) var completedSessionCount: Int = 0
 
     func load(userId: String) async {
+        // Home is rebuilt (new view model) each time the tab is selected. Show the
+        // last-loaded numbers right away instead of zeros, then refresh below.
+        seedFromCache(userId: userId)
+
         async let progress = try? UserProgressService.fetch(for: userId)
         // Same source as the Progress tab, so Home's skill scores match it.
         async let scores = try? SessionScoreHistoryStore().history(forUserID: userId)
@@ -29,6 +33,30 @@ final class HomeViewModel {
         if let fetchedScores { self.latestScores = fetchedScores.last }   // oldest first
         // Count from the live session list; fall back to the stored count if the fetch failed (e.g. offline).
         self.completedSessionCount = fetchedSessions?.count ?? fetchedProgress?.completedSessions ?? 0
+
+        saveToCache(userId: userId)
+    }
+
+    // MARK: - Cross-visit cache
+    // Keeps the last load per user so a freshly created view model paints the correct
+    // numbers immediately; `load` then refreshes and re-caches.
+    private struct Snapshot {
+        var progress: UserProgress?
+        var latestScores: SessionSkillScore?
+        var completedSessionCount: Int
+    }
+    private static var cache: [String: Snapshot] = [:]
+
+    private func seedFromCache(userId: String) {
+        guard let snap = Self.cache[userId] else { return }
+        progress = snap.progress
+        latestScores = snap.latestScores
+        completedSessionCount = snap.completedSessionCount
+    }
+
+    private func saveToCache(userId: String) {
+        Self.cache[userId] = Snapshot(progress: progress, latestScores: latestScores,
+                                      completedSessionCount: completedSessionCount)
     }
 
     private var allSkills: [(name: String, score: Int)] {
