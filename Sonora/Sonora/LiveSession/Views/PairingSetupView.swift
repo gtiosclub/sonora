@@ -215,7 +215,12 @@ struct PairingSetupView: View {
                         handleInvitationUpdate(updatedSession)
                     }
                 case .active(let session):
-                    LiveSessionView(session: session)
+                    LiveSessionView(session: session) {
+                        // Finished reviewing analysis: close the flow back to Home,
+                        // the same path a completed session already takes.
+                        router.path.removeAll()
+                        dismiss()
+                    }
                 }
             }
         }

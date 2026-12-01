@@ -22,6 +22,10 @@ final class HeatMapViewModel: ObservableObject {
     @Published var lowestColor: RGBColor
     @Published var highestColor: RGBColor
 
+    /// Shown for Content cells that weren't scored (score 0), so they read as "no data"
+    /// rather than a real low score on the gradient.
+    static let unscoredColor = RGBColor(red: 0.90, green: 0.90, blue: 0.92)
+
     /// Row order of the grid (y-axis). Labels and key paths stay in sync.
     static let skillRows: [(name: String, keyPath: KeyPath<SessionSkillScore, Skill>)] = [
         ("Content", \.content),
@@ -107,9 +111,19 @@ final class HeatMapViewModel: ObservableObject {
            }
     
            // 3. Map 0...1 onto the lowest-highest color gradient
-           return normalized.map { row in
+           var grid = normalized.map { row in
                row.map { RGBColor.interpolate(from: lowest, to: highest, t: $0) }
            }
+
+           // Content (optional skill) with score 0 means "not scored", not a real low
+           // score — show those cells neutral instead of the gradient's lowest color.
+           if let contentRow = skillRows.firstIndex(where: { $0.name == "Content" }),
+              contentRow < grid.count {
+               for (col, session) in sessions.enumerated() where session.content.score <= 0 {
+                   grid[contentRow][col] = unscoredColor
+               }
+           }
+           return grid
        }
 
     /// Sort oldest to newest and keep the latest 15.

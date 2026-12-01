@@ -4,6 +4,10 @@ import FirebaseFirestore
 
 struct LiveSessionView: View {
     let session: Session
+    /// Tears down the whole pairing flow (back to Home) once the user finishes
+    /// reviewing their analysis. Supplied by `PairingSetupView`, which owns the
+    /// navigation stack and the cover that presented it.
+    var onExit: () -> Void = {}
 
     @Environment(AuthManager.self) private var auth
     @State private var opponent: User?
@@ -115,11 +119,20 @@ struct LiveSessionView: View {
         }
         .fullScreenCover(isPresented: $showAnalysis) {
             NavigationStack {
+                // Dismiss the whole pairing flow in one step. Toggling `showAnalysis`
+                // *and* popping here races in SwiftUI — the pop gets dropped and the
+                // "Saving session…" (isEnding) screen is left on top. Tearing down the
+                // ancestor cover removes this view (and the analysis) together.
                 LiveSessionAnalysisView(session: session, userID: currentUserId) {
-                    showAnalysis = false
-                    dismiss()
+                    onExit()
                 }
             }
+        }
+        // The feedback screen's own back chevron (and a swipe-down) dismiss the cover
+        // without going through `onExit`, which would strand the user on the
+        // "Saving session…" screen. Route every close of the analysis back to Home.
+        .onChange(of: showAnalysis) { _, isPresenting in
+            if !isPresenting { onExit() }
         }
         .task {
             if session.opponentType == .human, let id = opponentID {

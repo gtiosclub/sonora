@@ -54,6 +54,9 @@ struct SessionFeedbackView: View {
     var videoURL: URL? = nil
     /// Extra buttons under Progress (e.g. Share / Rematch when opened from Past sessions).
     var actions: AnyView? = nil
+    /// Optional clarifying banner under the header (e.g. AI debates, which get solo
+    /// delivery feedback rather than a head-to-head winner).
+    var note: String? = nil
 
     @State private var showTranscript = false
     /// Moment to open the transcript screen on (Moments tab). Nil = Transcript tab.
@@ -66,6 +69,7 @@ struct SessionFeedbackView: View {
                     title: "Session feedback",
                     subtitle: "\(feedback.sessionType) · \(feedback.duration)"
                 )
+                if let note { noteBanner(note) }
                 overallCard
 
                 section("Skill breakdown") { skillCard }
@@ -107,6 +111,23 @@ struct SessionFeedbackView: View {
                 initialMoment: openMoment
             )
         }
+    }
+
+    // MARK: Note banner
+
+    private func noteBanner(_ text: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "info.circle.fill")
+                .font(.system(size: 13))
+                .foregroundStyle(FeedbackColor.orange)
+            Text(text)
+                .font(.system(size: 13))
+                .foregroundStyle(FeedbackColor.plum)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(FeedbackColor.apricotFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     // MARK: Overall

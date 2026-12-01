@@ -78,14 +78,21 @@ enum RecordingFinisher {
                 .forEach { try? FileManager.default.removeItem(at: $0) }
         }
 
+        let sessionRef = Firestore.firestore().collection("Sessions").document(sessionID)
         var updates: [String: String] = [:]
 
-        // 1 and 2: individual files (each upload is independent, so one failure doesn't block the rest)
+        // 1 and 2: individual files (each upload is independent, so one failure doesn't block the rest).
+        // Each clip's `videos.{uid}` path is written to Firestore as soon as it finishes
+        // uploading — BEFORE the slow merge/re-encode below — so the other debater's
+        // `awaitDebateVideoPaths` can resolve and start downloading without waiting for it.
         if let f = files.local, let me = myID {
             let path = "\(sessionID)/\(me).mp4"
             do {
                 try await RecordingUploader.upload(file: f, path: path)
                 updates["videos.\(me)"] = path
+                do {
+                    try await sessionRef.updateData(["videos.\(me)": path])
+                } catch { print("Firestore clip-path update failed (me):", error) }
             } catch { print("Upload failed (me):", error) }
         }
         if let f = files.remote, let other = opponentID {
@@ -93,6 +100,9 @@ enum RecordingFinisher {
             do {
                 try await RecordingUploader.upload(file: f, path: path)
                 updates["videos.\(other)"] = path
+                do {
+                    try await sessionRef.updateData(["videos.\(other)": path])
+                } catch { print("Firestore clip-path update failed (partner):", error) }
             } catch { print("Upload failed (partner):", error) }
         }
 
@@ -112,19 +122,27 @@ enum RecordingFinisher {
             updates["video"] = mine
         }
 
-        guard !updates.isEmpty else { return }
-        do {
-            try await Firestore.firestore().collection("Sessions")
-                .document(sessionID).updateData(updates)
-        } catch { print("Firestore update failed:", error) }
+        // Write the merged `video` path (and re-assert the clip paths; cheap and idempotent).
+        if !updates.isEmpty {
+            do {
+                try await sessionRef.updateData(updates)
+            } catch { print("Firestore update failed:", error) }
+        }
 
         // Run analysis on the user's local video before defer deletes it.
         // AnalysisReportStore.save persists scores AND awards XP/achievements.
-        if let localVideo = files.local, let userId = myID {
+        // Debates skip this: DebateAnalyzer owns debate scoring (and XP is recorded via
+        // AnalysisReportStore.saveDebate), so running a solo analyze here is redundant work.
+        if mode != .debate, let localVideo = files.local, let userId = myID {
             do {
                 let result = try await SessionAnalyzer()
                     .analyze(videoURL: localVideo, speechType: mode.speechType,
                              sessionID: sessionID)
+                // Cache the full report so the feedback screen reuses this analysis
+                // instead of re-running the Vision + Content/Summary pipelines a second
+                // time (two analyses at once contend for the Neural Engine and make both
+                // slower). The foreground waits for this in SessionReviewModel.
+                try? await SessionReportStore().save(result, sessionID: sessionID)
                 try await AnalysisReportStore()
                     .save(result.report, sessionID: sessionID, userID: userId)
             } catch {

@@ -15,11 +15,14 @@ struct SkillSummary: Identifiable, Equatable {
     let name: String
     let score: Int          // 0-100
     let tip: String
+    /// False when this skill wasn't scored for the session (Content with no score, e.g.
+    /// Apple Intelligence off). Shown as "Not scored" rather than 0/100.
+    var scored: Bool = true
 
     var id: String { name }
     var clampedScore: Int { min(max(score, 0), 100) }
-    var fraction: Double { Double(clampedScore) / 100 }
-    var scoreText: String { "\(clampedScore)/100" }
+    var fraction: Double { scored ? Double(clampedScore) / 100 : 0 }
+    var scoreText: String { scored ? "\(clampedScore)/100" : "Not scored" }
 }
 
 /// One row of the redesigned heatmap (already in display order).
@@ -147,7 +150,9 @@ final class SpeakingProgressViewModel: ObservableObject {
     private func summary(_ name: String, _ skill: Skill) -> SkillSummary {
         let stored = skill.summary.trimmingCharacters(in: .whitespacesAndNewlines)
         let tipText = stored.isEmpty ? tip(for: name, score: skill.score) : stored
-        return SkillSummary(name: name, score: skill.score, tip: tipText)
+        // Content is the only optional skill: 0 means it wasn't scored (not a real zero).
+        let scored = name != "Content" || skill.score > 0
+        return SkillSummary(name: name, score: skill.score, tip: tipText, scored: scored)
     }
 
     /// Placeholder coaching text by score tier (low / medium / high).

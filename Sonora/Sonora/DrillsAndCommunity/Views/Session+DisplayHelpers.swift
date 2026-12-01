@@ -16,12 +16,6 @@ extension Session.Mode {
 }
 
 extension Session {
-    /// Average of the 4 skill scores (0–100).
-    var averageScore: Int? {
-        guard let s = sessionSkillScore else { return nil }
-        return (s.content.score + s.engagement.score + s.clarity.score + s.confidence.score) / 4
-    }
-
     /// "Today", "Yesterday", or a short date string.
     var dayText: String {
         let date = startTime ?? createdAt
@@ -29,15 +23,9 @@ extension Session {
         if Calendar.current.isDateInYesterday(date) { return "Yesterday" }
         return date.formatted(.dateTime.month(.abbreviated).day())
     }
-
-    /// "Tech · 12 min · 3/5"
-    var detailText: String {
-        [
-            topic.map { "\($0)".capitalized },
-            durationSeconds.map { "\(max(1, Int($0) / 60)) min" },
-            averageScore.map { "\(Int((Double($0) / 20).rounded()))/5" }
-        ]
-        .compactMap { $0 }
-        .joined(separator: " · ")
-    }
 }
+
+// `averageScore(for:)` and `detailText(for:)` (per-viewer, so a debate shows the
+// viewer's own scores rather than whoever's single score last landed on the doc) live
+// in RecentSessionRow.swift. There is intentionally no user-agnostic version: reading
+// the single `sessionSkillScore` field directly showed the opponent's score on debates.

@@ -130,7 +130,9 @@ struct DebateReviewView: View {
     }
 
     private func label(for userID: String) -> String {
-        userID == currentUserID ? "You" : "Opponent"
+        if userID == currentUserID { return "You" }
+        let name = report.side(for: userID)?.displayName ?? ""
+        return name.isEmpty ? "Opponent" : name
     }
 
     private func feedback(for side: DebateReport.Side) -> SessionFeedback {

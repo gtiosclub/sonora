@@ -16,6 +16,9 @@ struct DebateReport: Codable, Equatable {
         let transcript: Transcript
         let report: AnalysisReport
         let overall: Int
+        /// The debater's real display name (username), used for the winner banner and
+        /// toggle so they aren't labelled "Debater 0/1". Empty if it couldn't be looked up.
+        var displayName: String = ""
     }
 
     /// The two debaters, in a stable order (index 0 and 1).

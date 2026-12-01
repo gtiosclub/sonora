@@ -100,20 +100,29 @@ final class ProfileViewModel: ObservableObject {
         guard !sessionScores.isEmpty else { return [] }
         var wContent = 0.0, wClarity = 0.0, wConfidence = 0.0, wEngagement = 0.0
         var totalWeight = 0.0
+        // Content is optional (0 = not scored, e.g. Apple Intelligence off), so it has
+        // its own weight so unscored sessions don't drag the Content average down.
+        var contentWeight = 0.0
         for (i, s) in sessionScores.enumerated() {
             let w = Double(i + 1)
             totalWeight += w
-            wContent += Double(s.content.score) * w
+            if s.content.score > 0 {
+                wContent += Double(s.content.score) * w
+                contentWeight += w
+            }
             wClarity += Double(s.clarity.score) * w
             wConfidence += Double(s.confidence.score) * w
             wEngagement += Double(s.engagement.score) * w
         }
-        return [
-            ("Content", Int((wContent / totalWeight).rounded())),
-            ("Clarity", Int((wClarity / totalWeight).rounded())),
-            ("Confidence", Int((wConfidence / totalWeight).rounded())),
-            ("Engagement", Int((wEngagement / totalWeight).rounded()))
-        ]
+        var averages: [(name: String, score: Int)] = []
+        // Omit Content entirely when no session scored it, rather than showing a 0.
+        if contentWeight > 0 {
+            averages.append(("Content", Int((wContent / contentWeight).rounded())))
+        }
+        averages.append(("Clarity", Int((wClarity / totalWeight).rounded())))
+        averages.append(("Confidence", Int((wConfidence / totalWeight).rounded())))
+        averages.append(("Engagement", Int((wEngagement / totalWeight).rounded())))
+        return averages
     }
 
     var overallScore: Int {

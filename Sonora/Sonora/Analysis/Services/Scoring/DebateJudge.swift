@@ -27,12 +27,15 @@ struct DebateJudge {
     struct Verdict {
         @Guide(description: "The stronger debater: 0 for the first transcript, 1 for the second", .range(0...1))
         var winner: Int
-        @Guide(description: "One sentence under 20 words explaining who argued more persuasively and why")
+        @Guide(description: "One sentence under 20 words explaining who argued more persuasively and why, referring to the debaters by the names given")
         var reason: String
     }
 
-    /// `transcripts` must have exactly two entries (side 0 and side 1).
-    func decide(transcripts: [String], prompt: String?) async -> Outcome {
+    /// `transcripts` must have exactly two entries (side 0 and side 1). `names` are the
+    /// debaters' real display names in the same order, so the model writes its reason
+    /// using their names rather than "Debater 0/1". Falls back to "Debater 0/1" for any
+    /// name that's empty.
+    func decide(transcripts: [String], names: [String] = [], prompt: String?) async -> Outcome {
         guard transcripts.count == 2 else { return .couldNotJudge("Need both sides to judge.") }
         guard SystemLanguageModel.default.isAvailable else { return .modelUnavailable }
         let a = Self.condense(transcripts[0])
@@ -42,12 +45,15 @@ struct DebateJudge {
             return .couldNotJudge("Not enough was said to judge the arguments.")
         }
 
+        let nameA = names.indices.contains(0) && !names[0].isEmpty ? names[0] : "Debater 0"
+        let nameB = names.indices.contains(1) && !names[1].isEmpty ? names[1] : "Debater 1"
+
         let session = LanguageModelSession(instructions: Self.instructions)
         let body = """
-            \(prompt.map { "Debate topic: \($0)\n\n" } ?? "")Debater 0 said:
+            \(prompt.map { "Debate topic: \($0)\n\n" } ?? "")\(nameA) said:
             \(a)
 
-            Debater 1 said:
+            \(nameB) said:
             \(b)
             """
         do {
@@ -66,7 +72,7 @@ struct DebateJudge {
         You are an impartial debate judge. Decide which debater made the more persuasive \
         case — stronger arguments, better evidence, and effective rebuttals — based only on \
         what they said, not on delivery, pacing, or audio quality. Pick exactly one winner \
-        and give one concise reason.
+        and give one concise reason that refers to the debaters by the names given.
         """
 
     static func condense(_ text: String) -> String {
