@@ -93,7 +93,7 @@ struct SessionFeedbackView: View {
 
                 section("Skill Breakdown") { skillCard }
                 if !workOn.isEmpty {
-                    section("Things to work on") { workOnCard }
+                    section("Things to Work On") { workOnCard }
                 }
                 if let partnerFeedback {
                     section("Partner Feedback") { PartnerFeedbackCard(feedback: partnerFeedback) }
