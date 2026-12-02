@@ -32,6 +32,7 @@ enum DrillCompletionService {
         sourceSession: Session?,
         duration: Double = 0,
         transcript: String = "",
+        summary: String = "",
         results: String = "",
         skillScore: Int? = nil,
         scores: SessionScores? = nil,
@@ -47,7 +48,9 @@ enum DrillCompletionService {
             id: UUID().uuidString,
             userId: userId,
             transcript: transcript,
-            summary: coachNote,
+            // The AI coaching summary (shown as written feedback); fall back to the
+            // drill's coach note when the on-device model wasn't available.
+            summary: summary.isEmpty ? coachNote : summary,
             mode: mode,
             date: date,
             duration: duration,
