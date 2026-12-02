@@ -94,12 +94,12 @@ struct AISessionView: View {
                 }
             }
         }
-        .confirmationDialog("End the debate now?", isPresented: $confirmLeave, titleVisibility: .visible) {
+        .confirmationDialog("End the \(copy.sessionNoun) now?", isPresented: $confirmLeave, titleVisibility: .visible) {
             Button("End and get feedback") { Task { await wrapUp() } }
             Button("Leave without saving", role: .destructive) { Task { await leave() } }
-            Button("Keep debating", role: .cancel) {}
+            Button(copy.keepGoingButton, role: .cancel) {}
         }
-        .alert("AI debate", isPresented: Binding(
+        .alert(copy.navigationTitle, isPresented: Binding(
             get: { notice != nil },
             set: { if !$0 { notice = nil } }
         )) {
@@ -490,7 +490,7 @@ struct AISessionView: View {
             model.stop()
             recorder.shutDown()
             leaveAfterNotice = true
-            notice = "Debates need at least \(Int(Self.minimumSeconds)) seconds to be analyzed, so this one wasn't saved."
+            notice = "Sessions need at least \(Int(Self.minimumSeconds)) seconds to be analyzed, so this \(copy.sessionNoun) wasn't saved."
             return
         }
         isEnding = true
@@ -501,7 +501,7 @@ struct AISessionView: View {
         guard let file else {
             isEnding = false
             leaveAfterNotice = true
-            notice = "Nothing was recorded, so there's no feedback for this debate."
+            notice = "Nothing was recorded, so there's no feedback for this \(copy.sessionNoun)."
             return
         }
 
@@ -547,6 +547,8 @@ private struct ModeCopy {
     let talkStep: String
     let startButton: String
     let finishButton: String
+    let sessionNoun: String
+    let keepGoingButton: String
 
     init(mode: Session.Mode, topic: DebateTopic) {
         switch mode {
@@ -562,6 +564,8 @@ private struct ModeCopy {
             talkStep = "Timed speeches, cross-examinations, and rebuttals. Tap \"I'm done\" to move on early."
             startButton = "Start debate"
             finishButton = "Finish debate"
+            sessionNoun = "debate"
+            keepGoingButton = "Keep debating"
         case .interview:
             navigationTitle = "AI Interview"
             kicker = "INTERVIEW"
@@ -574,6 +578,8 @@ private struct ModeCopy {
             talkStep = "Tuxley asks one question at a time and follows up on vague answers."
             startButton = "Start interview"
             finishButton = "Finish interview"
+            sessionNoun = "interview"
+            keepGoingButton = "Keep going"
         case .speech:
             navigationTitle = "AI Audience"
             kicker = "PUBLIC SPEAKING"
@@ -586,6 +592,8 @@ private struct ModeCopy {
             talkStep = "Tuxley listens quietly. Tap \"I'm done\" when you finish, then answer its questions."
             startButton = "Start speech"
             finishButton = "Finish session"
+            sessionNoun = "session"
+            keepGoingButton = "Keep going"
         }
     }
 }

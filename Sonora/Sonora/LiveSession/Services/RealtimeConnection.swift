@@ -90,19 +90,38 @@ nonisolated final class RealtimeConnection: NSObject, @unchecked Sendable {
         audio.categoryOptions = [.defaultToSpeaker, .allowBluetoothHFP]
         LKRTCAudioSessionConfiguration.setWebRTC(audio)
 
-        let processing = LKRTCDefaultAudioProcessingModule(
-            config: nil,
-            capturePostProcessingDelegate: RealtimeMicTap.shared,
-            renderPreProcessingDelegate: nil
-        )
         return LKRTCPeerConnectionFactory(
             audioDeviceModuleType: .platformDefault,
             bypassVoiceProcessing: false,
             encoderFactory: nil,
             decoderFactory: nil,
-            audioProcessingModule: processing
+            audioProcessingModule: audioProcessing
         )
     }()
+
+    /// Hands the processed mic audio to `RealtimeMicTap` for the recording. Kept for the
+    /// app's lifetime: the factory only retains the native module, and the mic tap is
+    /// called through this object, so if it were freed the tap would silently stop.
+    private static let audioProcessing = LKRTCDefaultAudioProcessingModule(
+        config: nil,
+        capturePostProcessingDelegate: RealtimeMicTap.shared,
+        renderPreProcessingDelegate: nil
+    )
+
+    /// Logs which echo/noise/gain/high-pass processing is actually running.
+    static func logAudioProcessingState() {
+        let state = factory.audioProcessingState
+        func describe(_ c: LKRTCAudioProcessingComponentState) -> String {
+            "software \(c.isSoftwareActive), platform \(c.isPlatformActive), effective \(c.effective.rawValue)"
+        }
+        log.debug("""
+            Audio processing: APM \(state.hasAudioProcessingModule); \
+            AEC [\(describe(state.echoCancellation), privacy: .public)] \
+            NS [\(describe(state.noiseSuppression), privacy: .public)] \
+            AGC [\(describe(state.autoGainControl), privacy: .public)] \
+            HPF [\(describe(state.highPassFilter), privacy: .public)]
+            """)
+    }
 
     /// Opens the call: `request` is the POST to /v1/realtime/calls with the ephemeral key.
     static func connect(using request: URLRequest) async throws -> RealtimeConnection {
@@ -242,6 +261,7 @@ nonisolated private extension RealtimeConnection {
             optionalConstraints: nil
         ))
         let audioTrack = Self.factory.audioTrack(with: source, trackId: "local_audio")
+        audioTrack.add(RealtimeMicTap.shared)
         connection.add(audioTrack, streamIds: ["local_stream"])
 
         guard let dataChannel = connection.dataChannel(forLabel: "oai-events",
@@ -286,7 +306,8 @@ nonisolated extension RealtimeConnection: LKRTCDataChannelDelegate {
 /// noise suppression), for recording the user's side of an AI debate. A second capture
 /// of the mic (e.g. `AVCaptureSession`) gets silence on iPhone while WebRTC's voice
 /// processing owns it, so the recording has to come from here.
-nonisolated final class RealtimeMicTap: NSObject, LKRTCAudioCustomProcessingDelegate, @unchecked Sendable {
+nonisolated final class RealtimeMicTap: NSObject, LKRTCAudioCustomProcessingDelegate, LKRTCAudioRenderer,
+                                        @unchecked Sendable {
     /// Mono 16-bit samples and their sample rate, in 10 ms chunks on WebRTC's audio thread.
     typealias Handler = (_ samples: [Int16], _ sampleRate: Double) -> Void
 
@@ -299,16 +320,43 @@ nonisolated final class RealtimeMicTap: NSObject, LKRTCAudioCustomProcessingDele
     /// Set while recording; nil drops the audio.
     var handler: Handler? {
         get { lock.withLock { _handler } }
-        set { lock.withLock { _handler = newValue } }
+        set { lock.withLock { _handler = newValue; loggedAudio = false; feeder = nil } }
+    }
+    private var loggedAudio = false
+
+    /// Which path delivers the recording's audio. Whichever of the processing tap and the
+    /// track renderer delivers first is used for the rest of the session, so the
+    /// recording never gets the same audio twice.
+    private enum Feeder { case processing, renderer }
+    private var feeder: Feeder?
+
+    /// The handler, if `source` is (or now becomes) the path feeding the recording.
+    private func handler(for source: Feeder) -> Handler? {
+        lock.withLock {
+            guard let handler = _handler else { return nil }
+            if feeder == nil {
+                feeder = source
+                RealtimeConnection.log.debug("Recording mic audio from the \(source == .processing ? "processing tap" : "track renderer", privacy: .public)")
+            }
+            return feeder == source ? handler : nil
+        }
     }
 
-    func audioProcessingInitialize(sampleRate sampleRateHz: Int, channels _: Int) {
+    func audioProcessingInitialize(sampleRate sampleRateHz: Int, channels: Int) {
+        RealtimeConnection.log.debug("Mic tap initialized: \(sampleRateHz) Hz, \(channels) ch")
         lock.withLock { sampleRate = Double(sampleRateHz) }
     }
 
     func audioProcessingProcess(audioBuffer: LKRTCAudioBuffer) {
-        let (handler, rate) = lock.withLock { (_handler, sampleRate) }
-        guard let handler, audioBuffer.channels > 0, audioBuffer.frames > 0 else { return }
+        guard audioBuffer.channels > 0, audioBuffer.frames > 0,
+              let handler = handler(for: .processing) else { return }
+        let (rate, first) = lock.withLock {
+            defer { loggedAudio = true }
+            return (sampleRate, !loggedAudio)
+        }
+        if first {
+            RealtimeConnection.log.debug("Mic tap: \(audioBuffer.frames) frames x \(audioBuffer.channels) ch at \(rate) Hz")
+        }
 
         // WebRTC keeps audio as floats on the 16-bit scale (-32768...32767).
         let source = audioBuffer.rawBuffer(forChannel: 0)
@@ -321,4 +369,36 @@ nonisolated final class RealtimeMicTap: NSObject, LKRTCAudioCustomProcessingDele
     }
 
     func audioProcessingRelease() {}
+
+    private var loggedRenderer = false
+
+    /// The local mic track's audio, as rendered to this track sink.
+    func render(pcmBuffer: AVAudioPCMBuffer) {
+        let first = lock.withLock { () -> Bool in
+            defer { loggedRenderer = true }
+            return !loggedRenderer
+        }
+        let format = pcmBuffer.format
+        if first {
+            RealtimeConnection.log.debug("Track renderer: \(pcmBuffer.frameLength) frames, \(format.channelCount) ch, \(format.sampleRate) Hz, format \(format.commonFormat.rawValue), interleaved \(format.isInterleaved)")
+        }
+        let frames = Int(pcmBuffer.frameLength)
+        guard frames > 0, format.channelCount > 0, let handler = handler(for: .renderer) else { return }
+
+        // First channel only; interleaved buffers step over the other channels.
+        let stride = format.isInterleaved ? Int(format.channelCount) : 1
+        let samples: [Int16]
+        if let data = pcmBuffer.int16ChannelData {
+            samples = (0..<frames).map { data[0][$0 * stride] }
+        } else if let data = pcmBuffer.floatChannelData {
+            samples = (0..<frames).map { i -> Int16 in
+                let value = data[0][i * stride]
+                guard value.isFinite else { return 0 }
+                return Int16(max(min(value * 32_767, 32_767), -32_768))
+            }
+        } else {
+            return
+        }
+        handler(samples, format.sampleRate)
+    }
 }

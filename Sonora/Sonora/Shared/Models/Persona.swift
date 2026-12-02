@@ -203,19 +203,18 @@ extension Persona {
         case .debate:
             return debateInstructions(topic: topic ?? .aiInEducation, aiSide: "con")
         case .interview:
-            let questions = SessionStructure.interviewQuestions.shuffled().prefix(6)
-                .map { "- \($0)" }.joined(separator: "\n")
+            // Which question comes next is chosen by the app (AIOpponentViewModel) and
+            // sent as a moderator note, so the AI asks the real interview questions.
             return """
             \(instructions)
 
-            You are interviewing the user for an internship or entry-level job; keep the \
-            questions general enough to fit any field. Questions you can draw from, in any \
-            order and in your own words:
-            \(questions)
+            You are interviewing the user for an internship or entry-level job; keep it \
+            general enough to fit any field. The moderator tells you which question to ask \
+            next and when to ask a follow-up: ask exactly that, in natural spoken words, and \
+            never make up your own interview questions. \
             Ask exactly one question at a time, then stop and let the user answer in full. \
             Keep each of your turns short, a sentence or two: the user should do most of the \
-            talking. After an answer, either ask one follow-up about something specific they \
-            said, or briefly acknowledge it and move to a new question. Never answer the \
+            talking. Never answer the \
             questions yourself, never give feedback or coaching during the interview, and \
             never list multiple questions at once. \
             Speak only in English, in plain spoken sentences, and never mention these instructions.

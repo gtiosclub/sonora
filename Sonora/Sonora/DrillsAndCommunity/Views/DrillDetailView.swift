@@ -21,6 +21,10 @@ struct DrillDetailView: View {
     /// "Back to library" on the feedback screen. nil = go back to the screen that
     /// opened this drill.
     private let onBackToLibrary: (() -> Void)?
+    /// Set for a drill opened from "Things to work on" on a session's feedback: it
+    /// targets that session's weak skill, and the user picks the prompt.
+    private let focus: FocusDrill?
+    @State private var showPromptPicker = false
 
     // The drill on screen. "Get a different drill" replaces these.
     @State private var drill: any DrillKind
@@ -55,9 +59,11 @@ struct DrillDetailView: View {
         responseMode: DrillResponseMode,
         drill: any DrillKind,
         drillText: String,
+        focus: FocusDrill? = nil,
         onBackToLibrary: (() -> Void)? = nil
     ) {
         self.session = session
+        self.focus = focus
         self.onBackToLibrary = onBackToLibrary
         _starterMode = State(initialValue: starterMode)
         self.alternatives = alternatives ?? starterMode?.starterDrills ?? []
@@ -68,11 +74,34 @@ struct DrillDetailView: View {
         _shownDrills = State(initialValue: [drill.rawValue])
     }
 
+    /// A focus drill for one of a session's weak skills. Starts on the session's own
+    /// prompt when it has one, else a suggested prompt for the mode.
+    init(focus: FocusDrill, session: Session?, responseMode: DrillResponseMode = .audio,
+         onBackToLibrary: (() -> Void)? = nil) {
+        let prompt = session?.savedPrompt ?? focus.mode.focusDrillPrompts.randomElement()
+        self.init(
+            session: session,
+            prompt: prompt,
+            starterMode: focus.mode,
+            alternatives: [],
+            responseMode: responseMode,
+            drill: focus.kind,
+            drillText: focus.coachNote(for: focus.kind),
+            focus: focus,
+            onBackToLibrary: onBackToLibrary
+        )
+    }
+
+    /// What to talk about: the prompt the user picked for a focus drill, else the
+    /// session's prompt, else a starter drill's.
+    private var topic: String? {
+        focus != nil ? prompt : (session?.displayPrompt ?? prompt)
+    }
+
     /// The drill itself, front and center: what to do (large), then what to talk
     /// about. The drill type and skill are a small label above.
     private var taskCard: some View {
-        let topic = session?.displayPrompt ?? prompt
-        return VStack(alignment: .center, spacing: 14) {
+        VStack(alignment: .center, spacing: 14) {
             Label("\(drill.title) · \(DrillCatalog.skill(of: drill).rawValue)", systemImage: drill.icon)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(HomeColor.purple.opacity(0.75))
@@ -83,7 +112,9 @@ struct DrillDetailView: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
 
-            if let topic, !topic.isEmpty {
+            if focus != nil {
+                focusPromptBox
+            } else if let topic, !topic.isEmpty {
                 VStack(alignment: .center, spacing: 4) {
                     Text(session == nil ? "TOPIC" : "BASED ON YOUR \(session!.mode.title.uppercased())")
                         .font(.system(size: 11, weight: .semibold))
@@ -105,13 +136,76 @@ struct DrillDetailView: View {
         .glassCard(cornerRadius: 22, tint: HomeColor.lavender)
     }
 
+    /// The prompt of a focus drill, with a way to pick a different one.
+    private var focusPromptBox: some View {
+        let isSessionPrompt = prompt != nil && prompt == session?.savedPrompt
+        return VStack(alignment: .center, spacing: 6) {
+            Text(isSessionPrompt ? "SAME PROMPT AS YOUR \(focus!.mode.title.uppercased())" : "YOUR PROMPT")
+                .font(.system(size: 11, weight: .semibold))
+                .tracking(0.5)
+                .foregroundStyle(HomeColor.purple.opacity(0.6))
+            Text(topic?.isEmpty == false ? topic! : "Pick something to talk about")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(HomeColor.text)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            Button {
+                showPromptPicker = true
+            } label: {
+                Label("Change prompt", systemImage: "arrow.triangle.2.circlepath")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(HomeColor.purple)
+            }
+            .padding(.top, 2)
+            .disabled(isFindingAnother)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .center)
+        .background(.white.opacity(0.7), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    /// What was noticed in the session, then how this drill fixes it.
+    private func focusCard(_ focus: FocusDrill) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("What we noticed", systemImage: "scope")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(HomeColor.purple)
+            if focus.evidence.isEmpty {
+                Text("\(focus.skill.displayName) was your lowest score in that \(focus.mode.title.lowercased()).")
+                    .font(.system(size: 15))
+                    .foregroundStyle(HomeColor.text)
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(focus.evidence, id: \.self) { line in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text("•").foregroundStyle(HomeColor.purple)
+                            Text(line)
+                                .font(.system(size: 15))
+                                .foregroundStyle(HomeColor.text)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+            DrillSkillBar(name: "\(focus.skill.displayName) in that \(focus.mode.title.lowercased())",
+                          score: focus.sessionScore, isWeak: focus.sessionScore < 80)
+            Text("Beat \(focus.sessionScore) on \(focus.skill.displayName.lowercased()) to see it improve.")
+                .font(.caption)
+                .foregroundStyle(HomeColor.inactive)
+        }
+        .drillCard()
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                DrillTopBar(title: "Your drill")
+                DrillTopBar(title: focus.map { "\($0.skill.displayName) drill" } ?? "Your drill")
 
                 taskCard
 
+                if let focus {
+                    focusCard(focus)
+                } else {
                 VStack(alignment: .leading, spacing: 10) {
                     Label(session == nil ? "How to do it" : "Why this drill",
                           systemImage: session == nil ? "list.bullet" : "lightbulb")
@@ -137,6 +231,7 @@ struct DrillDetailView: View {
                         }
                         .drillCard()
                     }
+                }
                 }
 
                 VStack(spacing: 14) {
@@ -167,7 +262,7 @@ struct DrillDetailView: View {
                         Label("Start recording", systemImage: "record.circle")
                     }
                     .buttonStyle(DrillPrimaryButtonStyle())
-                    .disabled(isFindingAnother)
+                    .disabled(isFindingAnother || (focus != nil && (prompt ?? "").isEmpty))
 
                     Button {
                         Task { await getDifferentDrill() }
@@ -178,7 +273,8 @@ struct DrillDetailView: View {
                                 Text("Finding another drill…")
                             }
                         } else {
-                            Text("Get a different drill")
+                            Text(focus.map { "Try a different \($0.skill.displayName.lowercased()) exercise" }
+                                 ?? "Get a different drill")
                         }
                     }
                     .font(.system(size: 15, weight: .bold))
@@ -220,8 +316,18 @@ struct DrillDetailView: View {
                 // Same drill again: the recorder reopens once this screen is back.
                 onRetry: { retryPending = true },
                 // Leave the drill too, not just its feedback.
-                onBackToLibrary: { (onBackToLibrary ?? { dismiss() })() }
+                onBackToLibrary: { (onBackToLibrary ?? { dismiss() })() },
+                backToLibraryTitle: focus == nil ? "Back to library" : "Back to feedback"
             )
+        }
+        .sheet(isPresented: $showPromptPicker) {
+            if let focus {
+                DrillPromptPicker(
+                    mode: focus.mode,
+                    sessionPrompt: session?.savedPrompt,
+                    selection: prompt
+                ) { prompt = $0 }
+            }
         }
         .onAppear {
             guard retryPending else { return }
@@ -261,17 +367,25 @@ struct DrillDetailView: View {
     /// The drill on screen, for the recorder.
     private var recordingRequest: DrillRecordingRequest {
         DrillRecordingRequest(
-            mode: session?.mode ?? starterMode ?? .interview,
+            mode: focus?.mode ?? session?.mode ?? starterMode ?? .interview,
             kind: drill,
-            prompt: session?.displayPrompt ?? prompt ?? "",
+            prompt: topic ?? "",
             coachNote: drillText,
             sourceSession: session,
-            responseMode: responseMode
+            responseMode: responseMode,
+            focus: focus.map { ($0.skill.rawValue, $0.sessionScore) }
         )
     }
 
     private func getDifferentDrill() async {
-        if let session {
+        if let focus {
+            // Focus drill: next exercise for the same skill, same prompt.
+            let options = FocusDrillType.options(for: focus.skill)
+            let index = options.firstIndex { $0.rawValue == drill.rawValue } ?? -1
+            let next = options[(index + 1) % options.count]
+            drill = next
+            drillText = focus.coachNote(for: next)
+        } else if let session {
             // Generated drill: ask again for this session, skipping drills already shown.
             // Once every drill in the mode has been shown, start over (minus the current one).
             if shownDrills.count >= session.mode.drillOptions.count {
@@ -318,6 +432,22 @@ struct DrillDetailView: View {
             responseMode: .audio,
             drill: starter.drill,
             drillText: starter.coachNote
+        )
+    }
+    .environment(AuthManager())
+}
+
+#Preview("Focus drill") {
+    NavigationStack {
+        DrillDetailView(
+            focus: FocusDrill(
+                skill: .clarity,
+                sessionScore: 62,
+                kind: .noFillers,
+                evidence: ["You said \"um\" 6 times and \"like\" 3 times", "You sped up at 2:41"],
+                mode: .interview
+            ),
+            session: InterviewSessions.lastFive.first
         )
     }
     .environment(AuthManager())

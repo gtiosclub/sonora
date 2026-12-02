@@ -24,7 +24,8 @@ enum HomeColor {
 struct HomeView: View {
     @Environment(AuthManager.self) private var auth
     @State private var viewModel = HomeViewModel()
-    @State private var showPairing = false
+    /// Which partner the setup screen opens with ("AI partner" / "Live person"); nil hides it.
+    @State private var pairingPartner: String?
     /// Skips the first `onAppear` (the `.task` already loads then); reloads on later
     /// reappears, e.g. returning from a just-finished session.
     @State private var hasAppeared = false
@@ -58,7 +59,12 @@ struct HomeView: View {
             }
             hasAppeared = true
         }
-        .fullScreenCover(isPresented: $showPairing) { PairingSetupView() }
+        .fullScreenCover(isPresented: Binding(
+            get: { pairingPartner != nil },
+            set: { if !$0 { pairingPartner = nil } }
+        )) {
+            PairingSetupView(initialPartner: pairingPartner ?? "Live person")
+        }
     }
 
     // MARK: Header
@@ -166,10 +172,10 @@ struct HomeView: View {
 
     private var quickStart: some View {
         HStack(spacing: 12) {
-            Button { showPairing = true } label: {
+            Button { pairingPartner = "AI partner" } label: {
                 quickStartCard("AI Opponent", icon: "circle.grid.3x3.fill", tint: Color(hex: 0x9BAE63), fill: Color(hex: 0xEFF1DE))
             }
-            Button { showPairing = true } label: {
+            Button { pairingPartner = "Live person" } label: {
                 quickStartCard("Live Pairing", icon: "person.2", tint: Color(hex: 0x5B5FC0), fill: Color(hex: 0xEEF2FC))
             }
         }

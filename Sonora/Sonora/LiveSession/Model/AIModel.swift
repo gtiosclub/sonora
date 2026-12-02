@@ -76,6 +76,26 @@ final class AIOpponentViewModel {
 
     private var aiTurnTask: Task<Void, Never>?
 
+    /// Interview only: the questions to ask, in order. The app picks every next step
+    /// (see `nextInterviewNote`) so the AI works through these real interview questions
+    /// instead of improvising its own or following up forever.
+    let interviewQuestions: [String]
+    private var nextQuestion = 1        // the first is asked in the opening
+    private var followedUp = false      // already asked a follow-up on the current question
+    private var interviewClosed = false
+    private var replyTask: Task<Void, Never>?
+    /// Where the interview was before the reply now playing, so a reply that gets cut
+    /// off is asked again instead of skipped.
+    private var stepBeforeReply: (nextQuestion: Int, followedUp: Bool, closed: Bool)?
+    private var aiCutOff = false          // the user (or noise) cut the AI off
+    private var canInterrupt = false      // the server lets the user talk over the AI
+    private var speechStartMs = 0
+    private var lastSpeechMs = 0          // how long the user's last stretch of speech was
+    /// Shorter than this is a click, cough or background noise, not an answer.
+    private static let minimumAnswerMs = 700
+    /// With less than this left, the interviewer closes instead of asking more.
+    private static let interviewClosingSeconds: TimeInterval = 40
+
     /// The spoken transcript as plain data, for saving on the session document.
     var transcriptRecords: [[String: String]] {
         transcript.filter { !$0.text.isEmpty }.map { ["speaker": $0.isAI ? "ai" : "user", "text": $0.text] }
@@ -88,6 +108,16 @@ final class AIOpponentViewModel {
     init(mode: Session.Mode) {
         self.mode = mode
         self.turns = SessionStructure.aiTurns(for: mode)
+        self.interviewQuestions = mode == .interview ? Self.pickInterviewQuestions() : []
+    }
+
+    /// "Tell me about yourself" first, then five others in a random order. "What
+    /// questions do you have for me?" is left out: the AI shouldn't answer questions.
+    private static func pickInterviewQuestions() -> [String] {
+        let all = SessionStructure.interviewQuestions
+        guard let opener = all.first else { return [] }
+        let rest = all.dropFirst().filter { !$0.hasPrefix("What questions do you have") }
+        return [opener] + rest.shuffled().prefix(5)
     }
 
     func role(for index: Int) -> AIRole {
@@ -144,6 +174,7 @@ final class AIOpponentViewModel {
                 session.audio.input.transcription = .init(model: .gpt4oMini, language: "en")
             }
             status = .live
+            Task { try? await Task.sleep(for: .seconds(3)); RealtimeConnection.logAudioProcessingState() }
             turnIndex = 0
             turnStartedAt = Date()
             configureTurn()
@@ -178,6 +209,8 @@ final class AIOpponentViewModel {
     func stop() {
         aiTurnTask?.cancel()
         aiTurnTask = nil
+        replyTask?.cancel()
+        replyTask = nil
         eventsTask?.cancel()
         eventsTask = nil
         connectionTask?.cancel()
@@ -248,15 +281,25 @@ final class AIOpponentViewModel {
         case .outputAudioBufferStopped:
             isAISpeaking = false
             log.debug("AI stopped talking")
-        case let .inputAudioBufferSpeechStarted(_, itemID, _):
+        case let .inputAudioBufferSpeechStarted(_, itemID, audioStartMs):
             log.debug("User started talking")
             isUserSpeaking = true
+            speechStartMs = audioStartMs
+            if mode == .interview { userStartedTalkingInInterview() }
             // Placeholder so the line keeps its place; text arrives with the transcription.
             if !transcript.contains(where: { $0.id == itemID }) {
                 transcript.append(Line(id: itemID, isAI: false, text: ""))
             }
-        case .inputAudioBufferSpeechStopped:
+        case let .inputAudioBufferSpeechStopped(_, _, audioEndMs):
+            lastSpeechMs = audioEndMs - speechStartMs
+            log.debug("User stopped talking after \(self.lastSpeechMs) ms")
             isUserSpeaking = false
+        case .inputAudioBufferCommitted:
+            // The user's audio is now in the conversation, so a reply can hear it.
+            if mode == .interview { userFinishedTalkingInInterview() }
+
+        case let .conversationItemInputAudioTranscriptionFailed(_, _, _, error):
+            log.error("Transcription failed: \(error.message, privacy: .public)")
         case let .conversationItemInputAudioTranscriptionCompleted(_, itemID, _, text, _, _):
             log.debug("User said: \(text, privacy: .private)")
             setLine(id: itemID, isAI: false) { _ in text }
@@ -301,15 +344,18 @@ final class AIOpponentViewModel {
             // into the conversation (so the AI can respond to it later), but nothing
             // triggers a reply. Outside debates, semantic VAD with low eagerness waits out
             // the user's thinking pauses instead of jumping in mid-answer.
-            try updateSession { session in
-                session.audio.input.turnDetection = mode == .debate || !backAndForth
-                    ? .serverVad(createResponse: backAndForth, interruptResponse: backAndForth)
-                    : .semanticVad(createResponse: true, eagerness: .low, interruptResponse: true)
-            }
+            //
+            // When the AI opens with a question, that opening can't be talked over at first:
+            // a click as the mic starts, a cough or room noise would otherwise cancel it
+            // before a word plays, and then both sides wait for each other in silence.
+            // Barge-in comes back once the opening has been said.
+            let opensWithQuestion = role == .questioning
+            try setTurnDetection(backAndForth: backAndForth, interruptible: backAndForth && !opensWithQuestion)
 
             switch role {
             case .questioning:
                 try moderator(questioningNote(seconds: seconds), respond: true)
+                allowInterruptionsAfterOpening(index: turnIndex)
             case .answering:
                 try moderator("""
                     Cross-examination: the user now questions you for \(seconds) seconds. \
@@ -338,6 +384,107 @@ final class AIOpponentViewModel {
         }
     }
 
+    private func setTurnDetection(backAndForth: Bool, interruptible: Bool) throws {
+        // In an interview the app chooses every reply (`interviewerReply`), so the
+        // server never replies on its own there.
+        let autoReply = backAndForth && mode != .interview
+        canInterrupt = interruptible
+        try updateSession { session in
+            session.audio.input.turnDetection = mode == .debate || !backAndForth
+                ? .serverVad(createResponse: autoReply, interruptResponse: interruptible)
+                : .semanticVad(createResponse: autoReply, eagerness: .low, interruptResponse: interruptible)
+        }
+    }
+
+    /// Turns barge-in back on once the AI has said its opening question (or, if it never
+    /// starts talking, after the wait gives up, so the user isn't stuck unable to interrupt).
+    private func allowInterruptionsAfterOpening(index: Int) {
+        aiTurnTask?.cancel()
+        aiTurnTask = Task { [weak self] in
+            let said = await self?.waitForAIPart() ?? false
+            guard let self, !Task.isCancelled, self.status == .live, self.turnIndex == index else { return }
+            if !said { self.log.debug("Opening question never started") }
+            try? self.setTurnDetection(backAndForth: true, interruptible: true)
+        }
+    }
+
+    // MARK: - Interview
+
+    /// The user started talking. If that cuts off an interviewer reply (the server stops
+    /// it once barge-in is on), the reply's step is rewound so it gets asked again.
+    /// Waiting to reply is also called off: they paused, then kept going.
+    private func userStartedTalkingInInterview() {
+        replyTask?.cancel()
+        guard canInterrupt, isAIResponding || isAISpeaking else { return }
+        aiCutOff = true
+        if let step = stepBeforeReply {
+            (nextQuestion, followedUp, interviewClosed) = step
+            stepBeforeReply = nil
+        }
+    }
+
+    /// The user's turn is over. Real speech gets the next step of the interview. A short
+    /// blip (noise, a cough) is ignored, unless it cut the AI off: then the AI says
+    /// again what it was saying, so the interview never stalls in silence.
+    private func userFinishedTalkingInInterview() {
+        let answered = lastSpeechMs >= Self.minimumAnswerMs
+        guard answered || aiCutOff else {
+            log.debug("Ignored \(self.lastSpeechMs) ms of noise")
+            return
+        }
+        aiCutOff = false
+        interviewerReply()
+    }
+
+    /// Tells the interviewer what to say next, once it has finished its current sentence.
+    private func interviewerReply() {
+        guard status == .live, role == .questioning, !interviewClosed else { return }
+        let index = turnIndex
+        replyTask?.cancel()
+        replyTask = Task { [weak self] in
+            for _ in 0..<100 {   // 10s at most
+                guard let self, !Task.isCancelled else { return }
+                if !self.isAIResponding && !self.isAISpeaking { break }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            guard let self, !Task.isCancelled, self.status == .live, self.turnIndex == index,
+                  !self.interviewClosed else { return }
+            self.stepBeforeReply = (self.nextQuestion, self.followedUp, self.interviewClosed)
+            try? self.moderator(self.nextInterviewNote(), respond: true)
+        }
+    }
+
+    /// One follow-up on each answer, then the next prepared question; once time is
+    /// nearly up or the questions run out, a short close.
+    private func nextInterviewNote() -> String {
+        let remaining = turn.duration - Date().timeIntervalSince(turnStartedAt)
+        if remaining < Self.interviewClosingSeconds || (followedUp && nextQuestion >= interviewQuestions.count) {
+            interviewClosed = true
+            log.debug("Interview closing")
+            return """
+                The interview is over. Thank the user warmly in one or two sentences and say \
+                goodbye. Don't ask anything else and don't give feedback.
+                """
+        }
+        if !followedUp {
+            followedUp = true
+            log.debug("Interview follow-up")
+            return """
+                Ask one short follow-up question about something specific the user just said, \
+                for example asking for a concrete example, the result, or what they learned. \
+                Don't move on to a new question yet.
+                """
+        }
+        followedUp = false
+        let question = interviewQuestions[nextQuestion]
+        nextQuestion += 1
+        log.debug("Interview question \(self.nextQuestion) of \(self.interviewQuestions.count)")
+        return """
+            Acknowledge the user's answer in a few words without judging it, then ask exactly \
+            this next interview question, worded naturally: "\(question)"
+            """
+    }
+
     /// The note that opens a turn where the AI asks the questions.
     private func questioningNote(seconds: Int) -> String {
         switch mode {
@@ -350,7 +497,8 @@ final class AIOpponentViewModel {
         case .interview:
             return """
                 The interview starts now and lasts about \(seconds / 60) minutes. Greet the user in one \
-                short sentence, then ask your first question and stop to let them answer.
+                short sentence, then ask exactly this first question, worded naturally: \
+                "\(interviewQuestions.first ?? "Tell me about yourself.")" Then stop and let them answer.
                 """
         case .speech:
             return """
