@@ -25,7 +25,7 @@ struct OpponentFeedbackSheet: View {
     // Soft tints built from the HomeColor palette
     private let paleOlive = Color(hex: 0xE6EED8)
     private let paleLavender = Color(hex: 0xEDEBF8)
-    private let paleYellow = Color(hex: 0xFBF1D2)
+    private let paleOrange = Color(hex: 0xF9E8D9)
 
     var body: some View {
         NavigationStack {
@@ -53,17 +53,10 @@ struct OpponentFeedbackSheet: View {
                         .padding(.bottom, 20)
                 }
                 .padding(.horizontal, 20)
+                .padding(.top, 24)
             }
             .background(HomeColor.background.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    Text("PARTNER FEEDBACK")
-                        .font(.system(size: 11, weight: .bold))
-                        .tracking(1.2)
-                        .foregroundStyle(HomeColor.purple)
-                }
-            }
         }
         .interactiveDismissDisabled()
     }
@@ -73,17 +66,6 @@ struct OpponentFeedbackSheet: View {
     private var header: some View {
         HStack(alignment: .center, spacing: 14) {
             VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 6) {
-                    Image(systemName: "checkmark.circle.fill")
-                    Text("SESSION COMPLETE")
-                        .tracking(1.0)
-                }
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(Color(hex: 0x5E7A3A))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(paleOlive, in: Capsule())
-
                 Text("How was your partner?")
                     .font(.system(size: 27, weight: .bold, design: .rounded))
                     .foregroundStyle(HomeColor.purple)
@@ -107,6 +89,7 @@ struct OpponentFeedbackSheet: View {
 
     // MARK: - Rating
 
+    // MARK: - Rating
     private var ratingCard: some View {
         VStack(alignment: .leading, spacing: 16) {
             cardHeader(
@@ -128,7 +111,9 @@ struct OpponentFeedbackSheet: View {
                             Image(systemName: star <= rating ? "star.fill" : "star")
                                 .font(.system(size: 32))
                                 .foregroundStyle(
-                                    star <= rating ? HomeColor.orange : HomeColor.lavender
+                                    star <= rating
+                                        ? HomeColor.purple
+                                        : HomeColor.lavender
                                 )
                                 .frame(maxWidth: .infinity)
                                 .scaleEffect(star == rating ? 1.12 : 1)
@@ -140,21 +125,14 @@ struct OpponentFeedbackSheet: View {
                 }
 
                 if rating > 0 {
-                    HStack(spacing: 6) {
-                        Image(systemName: "sparkle")
-                        Text(copy.ratingLabels[rating - 1])
-                    }
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(HomeColor.purple)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(HomeColor.lavender.opacity(0.6), in: Capsule())
-                    .transition(.opacity)
+                    Text(copy.ratingLabels[rating - 1])
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(HomeColor.purple)
+                        .transition(.opacity)
                 }
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 14)
-            .background(paleLavender.opacity(0.55), in: RoundedRectangle(cornerRadius: 14))
+            .padding(.vertical, 8)
         }
         .feedbackCard()
     }
@@ -195,8 +173,7 @@ struct OpponentFeedbackSheet: View {
 
     private func tagButton(_ tag: String, index: Int) -> some View {
         let isSelected = selectedTags.contains(tag)
-        let accent = tagAccent(index)
-        let tint = tagTint(index)
+        let green = Color(hex: 0x718747)
 
         return Button {
             withAnimation(.easeInOut(duration: 0.16)) {
@@ -207,9 +184,9 @@ struct OpponentFeedbackSheet: View {
                 }
             }
         } label: {
-            HStack(spacing: 7) {
+            HStack(spacing: 8) {
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 14, weight: .semibold))
 
                 Text(tag)
                     .font(.system(size: 12, weight: .semibold))
@@ -218,17 +195,22 @@ struct OpponentFeedbackSheet: View {
 
                 Spacer(minLength: 0)
             }
-            .foregroundStyle(isSelected ? Color.white : accent)
+            .foregroundStyle(isSelected ? Color.white : green)
             .padding(.horizontal, 11)
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                isSelected ? accent : tint,
+                isSelected
+                    ? green
+                    : Color(hex: 0xE6EED8),
                 in: RoundedRectangle(cornerRadius: 13)
             )
             .overlay {
                 RoundedRectangle(cornerRadius: 13)
-                    .stroke(isSelected ? accent : accent.opacity(0.2), lineWidth: 1)
+                    .stroke(
+                        green.opacity(isSelected ? 0 : 0.2),
+                        lineWidth: 1
+                    )
             }
         }
         .buttonStyle(.plain)
@@ -240,7 +222,7 @@ struct OpponentFeedbackSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             cardHeader(
                 icon: "heart.fill",
-                chipFill: paleYellow,
+                chipFill: paleOrange,
                 iconColor: HomeColor.orange,
                 title: "Help them grow",
                 subtitle: "A little encouragement or constructive advice can go a long way."
@@ -265,10 +247,10 @@ struct OpponentFeedbackSheet: View {
                     .frame(minHeight: 110)
                     .background(Color.clear)
             }
-            .background(paleLavender.opacity(0.5), in: RoundedRectangle(cornerRadius: 13))
+            .background(paleOrange.opacity(0.6), in: RoundedRectangle(cornerRadius: 13))
             .overlay {
                 RoundedRectangle(cornerRadius: 13)
-                    .stroke(HomeColor.lavender, lineWidth: 1)
+                    .stroke(HomeColor.orange.opacity(0.3), lineWidth: 1)
             }
         }
         .feedbackCard()
@@ -442,3 +424,4 @@ private struct FeedbackCopy {
         }
     }
 }
+
