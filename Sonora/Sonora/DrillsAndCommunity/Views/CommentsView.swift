@@ -32,10 +32,15 @@ struct CommentsView: View {
                         if isLoading {
                             ProgressView().tint(HomeColor.purple).frame(maxWidth: .infinity)
                         } else if comments.isEmpty {
-                            Text("No comments yet. Be the first!")
-                                .font(.subheadline)
-                                .foregroundStyle(HomeColor.inactive)
-                                .frame(maxWidth: .infinity)
+                            VStack(spacing: 14) {
+                                TuxelyImage(name: "Hmm")
+                                    .frame(width: 100, height: 110)
+                                Text("No comments yet. Be the first!")
+                                    .font(.subheadline)
+                                    .foregroundStyle(HomeColor.inactive)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 30)
                         }
                         ForEach(comments) { comment in
                             commentRow(comment)

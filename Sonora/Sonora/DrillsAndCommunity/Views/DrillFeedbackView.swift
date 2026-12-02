@@ -67,7 +67,9 @@ extension DrillFeedback {
             duration: durationText(drill.duration),
             score: scored ? drill.skill.score : nil,
             focusSkill: focus,
-            improvement: drill.sourceSession == nil ? nil : drill.improvement,
+            // Focus drills always compare to the session they came from, even when it
+            // couldn't be attached to the drill.
+            improvement: (drill.sourceSession == nil && drill.difficulty != "focus") ? nil : drill.improvement,
             skills: skills,
             xp: xp,
             streak: streak,
@@ -95,6 +97,9 @@ struct DrillFeedbackView: View {
     var onRetry: () -> Void = {}
     /// Leave the flow, back to the drill library.
     var onBackToLibrary: () -> Void = {}
+    /// Label of the "leave the flow" button (e.g. "Back to feedback" for a drill
+    /// opened from a session's feedback).
+    var backToLibraryTitle = "Back to library"
 
     @Environment(\.dismiss) private var dismiss
 
@@ -164,7 +169,7 @@ struct DrillFeedbackView: View {
                     onRetry()
                     dismiss()
                 }
-                Button("Back to library") {
+                Button(backToLibraryTitle) {
                     onBackToLibrary()
                     dismiss()
                 }

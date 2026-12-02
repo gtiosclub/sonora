@@ -77,7 +77,7 @@ struct MainTabView: View {
             case .home:
                 tabStack { HomeView(onOpenProfile: { tab = .profile }) }
             case .practice:
-                tabStack { QuickStartView() }
+                tabStack { PracticeView(showBackButton: false) }
             case .community:
                 tabStack { CommunityView(postService: postService) }
             case .profile:
