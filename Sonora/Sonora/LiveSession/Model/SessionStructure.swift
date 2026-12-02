@@ -16,6 +16,16 @@ import FirebaseFirestore
 /// - Debate:     a = Affirmative, b = Negative
 /// - Interview:  a = interviews first (b answers first), then they swap
 /// - Speech:     a = speaks first
+///
+enum DemoConfig {
+    static let maymayID = "CCzIbGtUs3RyB4GYI5AP7Lw4nKI2"
+    static let evelynID = "QaKSg1Piy1UHyqVDGTezNNvWEc02"
+
+    static func isDemoPair(_ a: String, _ b: String) -> Bool {
+        (a == maymayID && b == evelynID) || (a == evelynID && b == maymayID)
+    }
+}
+
 enum SessionSide: String {
     case a, b
     var other: SessionSide { self == .a ? .b : .a }
@@ -154,7 +164,23 @@ enum SessionStructure {
 
     /// Random assignment, written once to the session when it becomes active.
     /// Returns [userId: "a" | "b"].
-    static func assignSides(participants: [String]) -> [String: String] {
+//    static func assignSides(participants: [String]) -> [String: String] {
+//        var roles: [String: String] = [:]
+//        for (i, id) in participants.shuffled().enumerated() {
+//            roles[id] = i == 0 ? SessionSide.a.rawValue : SessionSide.b.rawValue
+//        }
+//        return roles
+//    }
+    static func assignSides(participants: [String], mode: Session.Mode? = nil) -> [String: String] {
+        // DEMO: Maymay is always side "a" (Affirmative, speaks first) in debates
+        if mode == .debate, participants.contains(DemoConfig.maymayID) {
+            var roles: [String: String] = [:]
+            for id in participants {
+                roles[id] = id == DemoConfig.maymayID ? SessionSide.a.rawValue : SessionSide.b.rawValue
+            }
+            return roles
+        }
+
         var roles: [String: String] = [:]
         for (i, id) in participants.shuffled().enumerated() {
             roles[id] = i == 0 ? SessionSide.a.rawValue : SessionSide.b.rawValue
