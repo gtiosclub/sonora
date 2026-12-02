@@ -14,6 +14,8 @@ struct SonoraApp: App {
 
     init() {
         FirebaseApp.configure()
+        // Applies XP/streak for drills finished offline once the network returns.
+        PendingDrillCredits.start()
         _auth = State(initialValue: AuthManager())
     }
     private let transcript = try! MockTranscriptionService().loadTranscript(fromFixture: "sample_short")

@@ -15,6 +15,8 @@ struct SessionAnalyzer {
         let overall: Int
         /// Analyzed clip length. Defaults to 0 for stored/offline rebuilds.
         var duration: TimeInterval = 0
+        /// Transcribed on the phone because Deepgram was unreachable (filler counts run low).
+        var transcribedOnDevice = false
     }
 
     /// Coarse progress-bar milestones. Speech + video run concurrently, so they fold
@@ -23,20 +25,24 @@ struct SessionAnalyzer {
 
     /// Runs the speech pipeline (required) and video pipeline (best-effort), scores
     /// the result, folds in the on-device Content score, and adds a coaching summary.
+    /// `onDeviceFallback`: transcribe on the phone if Deepgram can't be reached (drills).
     func analyze(
         videoURL: URL,
         speechType: SpeechType,
+        onDeviceFallback: Bool = false,
         onProgress: @MainActor (Stage) -> Void = { _ in }
     ) async throws -> Result {
         onProgress(.analyzing)
-        async let speechTask = SpeechPipeline().run(videoURL: videoURL)
+        async let speechTask = SpeechPipeline().run(videoURL: videoURL, onDeviceFallback: onDeviceFallback)
         async let visualsTask = VideoPipeline().run(videoURL: videoURL)
 
         let speech = try await speechTask
         let video = try? await visualsTask
-        return await scoreWithContent(transcript: speech.transcript, video: video,
-                                      volumeSamples: speech.volumeSamples,
-                                      speechType: speechType, onProgress: onProgress)
+        var result = await scoreWithContent(transcript: speech.transcript, video: video,
+                                            volumeSamples: speech.volumeSamples,
+                                            speechType: speechType, onProgress: onProgress)
+        result.transcribedOnDevice = speech.transcribedOnDevice
+        return result
     }
 
     /// Cache-aware variant: reuses the session's stored transcript when one exists,

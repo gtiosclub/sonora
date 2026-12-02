@@ -25,6 +25,11 @@ enum DrillCompletionService {
     ///   - scores: all four skill scores of the response, for the user's SkillProfile.
     ///   - improvement: how much the drilled skill improved vs the source session.
     ///   - recordingPath: where the recorded response was uploaded, if it was.
+    ///   - id: the drill's document ID. Pass the same one when retrying a failed save so
+    ///     the retry overwrites the first attempt instead of adding a second drill.
+    ///
+    /// Works offline: the drill is saved to the local cache (synced later) and its XP and
+    /// streak update is queued in `PendingDrillCredits`, so the outcome still comes back.
     static func complete(
         userId: String,
         mode: Session.Mode,
@@ -42,13 +47,14 @@ enum DrillCompletionService {
         improvement: Int = 0,
         recordingPath: String? = nil,
         recordingIsVideo: Bool? = nil,
+        id: String = UUID().uuidString,
         date: Date = Date()
     ) async throws -> Outcome {
         var skill = focusSkill ?? targetSkill(from: sourceSession)
         if let skillScore { skill.score = skillScore }
 
         let drill = Drill(
-            id: UUID().uuidString,
+            id: id,
             userId: userId,
             transcript: transcript,
             // The AI coaching summary (shown as written feedback); fall back to the
@@ -73,19 +79,50 @@ enum DrillCompletionService {
             scores: scores
         )
 
-        let previousBadgeIDs = Set(
-            ((try? await AchievementService.fetchEarned(userId: userId)) ?? []).map(\.achievementId)
-        )
-
-        // Users/{uid}/Drills/{drillId}
+        // Users/{uid}/Drills/{drillId}. Lands in the local cache straight away and syncs
+        // to the server whenever it can, so this works offline too.
         try Firestore.firestore()
             .collection("Users").document(userId)
             .collection("Drills").document(drill.id)
             .setData(from: drill)
 
+        // XP and the streak are transactions, which need the server.
+        guard PendingDrillCredits.isOnline else { return await offlineOutcome(for: drill) }
+
+        // Apply drills finished offline first, so the streak sees them in order. Don't
+        // hold up the save for them, though (each can take up to 20s): if they aren't
+        // through quickly, queue this drill behind them and let the flush that's already
+        // running apply it in order.
+        if PendingDrillCredits.hasPending {
+            let caughtUp = (try? await PendingDrillCredits.withDeadline(seconds: 5) {
+                await PendingDrillCredits.flush()
+                return !PendingDrillCredits.hasPending
+            }) ?? false
+            guard caughtUp else {
+                let outcome = await offlineOutcome(for: drill)
+                // Joins the running flush, or starts one if it ended just before the add.
+                Task { await PendingDrillCredits.flush() }
+                return outcome
+            }
+        }
+
+        let previousBadgeIDs = Set(
+            ((try? await AchievementService.fetchEarned(userId: userId)) ?? []).map(\.achievementId)
+        )
+
         // +1 completedDrills, XP, weekly XP, badges (safe to call twice for one drill).
-        try await UserProgressService.recordDrillCompletion(drill)
-        let streak = try await StreakService.recordDrill(userId: userId, at: date)
+        let streak: StreakService.Result
+        do {
+            try await PendingDrillCredits.withDeadline(seconds: 15) {
+                try await UserProgressService.recordDrillCompletion(drill)
+            }
+            streak = try await PendingDrillCredits.withDeadline(seconds: 15) {
+                try await StreakService.recordDrill(userId: userId, at: date)
+            }
+        } catch where PendingDrillCredits.isConnectionError(error) {
+            // Lost the connection partway: finish like an offline drill.
+            return await offlineOutcome(for: drill)
+        }
 
         // Drills count toward the skill averages too (1/5 of a session).
         do {
@@ -102,6 +139,15 @@ enum DrillCompletionService {
         }
 
         return Outcome(drill: drill, xp: XPService.drillXP(for: drill), streak: streak, newBadges: newBadges)
+    }
+
+    /// Queues the drill's XP/streak update for when the phone is back online and returns
+    /// what it will earn: its XP and the streak worked out from the cached user doc.
+    /// Badges wait for the real update.
+    private static func offlineOutcome(for drill: Drill) async -> Outcome {
+        PendingDrillCredits.add(drill)
+        let streak = await StreakService.offlineEstimate(userId: drill.userId, at: drill.date)
+        return Outcome(drill: drill, xp: XPService.drillXP(for: drill), streak: streak, newBadges: [])
     }
 
     /// The user's completed drills (Users/{uid}/Drills), newest first.

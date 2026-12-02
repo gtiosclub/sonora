@@ -55,6 +55,10 @@ final class HomeViewModel {
     }
     private static var cache: [String: Snapshot] = [:]
 
+    /// Drops the cached numbers so Home doesn't flash stale ones (e.g. after a session
+    /// is deleted).
+    static func forgetCache(userId: String) { cache[userId] = nil }
+
     private func seedFromCache(userId: String) {
         guard let snap = Self.cache[userId] else { return }
         progress = snap.progress

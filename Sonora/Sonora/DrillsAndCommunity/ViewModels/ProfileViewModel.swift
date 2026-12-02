@@ -80,6 +80,10 @@ final class ProfileViewModel: ObservableObject {
     }
     private static var cache: [String: Snapshot] = [:]
 
+    /// Drops the cached numbers so the next Profile visit doesn't flash stale ones
+    /// (e.g. after a session is deleted).
+    static func forgetCache(userId: String) { cache[userId] = nil }
+
     private func seedFromCache() {
         guard let snap = Self.cache[profile.id] else { return }
         profile = snap.profile
