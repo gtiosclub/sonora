@@ -109,7 +109,13 @@ struct HomeView: View {
         }
         .task { await loadPending() }
         .task {
-            if progressViewModel == nil { progressViewModel = makeProgressViewModel?() }
+            if progressViewModel == nil {
+                if let factory = makeProgressViewModel {
+                    progressViewModel = factory()
+                } else if let userID = auth.userID {
+                    progressViewModel = SpeakingProgressViewModel(userId: userID)
+                }
+            }
         }
     }
 

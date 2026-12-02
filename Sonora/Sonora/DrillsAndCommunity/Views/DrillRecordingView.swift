@@ -485,6 +485,7 @@ final class DrillRecordingModel {
                 focusSkill: request.focus.map { Skill(id: $0.skill.lowercased(), score: $0.sessionScore, summary: "") },
                 duration: recording.seconds,
                 transcript: words.map(\.text).joined(separator: " "),
+                summary: result.report.summary,
                 results: Self.resultsText(scores, overall: result.overall, summary: result.report.summary),
                 skillScore: skillScore,
                 scores: scores,
