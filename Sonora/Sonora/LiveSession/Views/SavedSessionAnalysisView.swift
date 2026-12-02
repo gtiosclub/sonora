@@ -35,7 +35,9 @@ struct SavedSessionAnalysisView: View {
                     videoURL: model.videoURL,
                     actions: AnyView(actionButtons(overall: feedback.overallScore)),
                     sessionID: session.id,
-                    userID: auth.userID
+                    userID: auth.userID,
+                    drillMode: session.mode,
+                    drillSession: session
                 )
             } else {
                 statusScreen

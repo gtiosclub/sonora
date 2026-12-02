@@ -39,6 +39,9 @@ struct SessionReviewView: View {
     /// that start fresh (history/demo) get their own and the bar simply begins at the
     /// analysis stage.
     var progress = AnalysisProgress()
+    /// The session being reviewed, if the caller has it. Saved with a drill started from
+    /// "Things to work on".
+    var session: Session? = nil
 
     // Held in @State so the analysis survives view re-creations: the heavy pipeline
     // runs once in a Task the model owns, instead of being tied to (and cancelled
@@ -59,7 +62,10 @@ struct SessionReviewView: View {
                     videoURL: videoURL,
                     note: note,
                     sessionID: sessionID,
-                    userID: userID
+                    userID: userID,
+                    // Drills are saved to the signed-in user, so only offer them then.
+                    drillMode: userID == nil ? nil : speechType.sessionMode,
+                    drillSession: session
                 )
             } else if let message = model.failureMessage {
                 failureView(message)

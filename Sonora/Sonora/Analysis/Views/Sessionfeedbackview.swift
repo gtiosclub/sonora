@@ -72,6 +72,15 @@ struct SessionFeedbackView: View {
     var userID: String? = nil
     @State private var partnerFeedback: PartnerFeedback?
 
+    /// Turns on "Things to work on", with a quick drill for each weak skill. nil = hidden
+    /// (the other debater's side, demo screens).
+    var drillMode: Session.Mode? = nil
+    /// The session being reviewed, saved with a drill started from here. Optional: the
+    /// drill still compares against this screen's scores without it.
+    var drillSession: Session? = nil
+    /// The drill picked under "Things to work on"; pushes the drill screen.
+    @State private var focusDrill: FocusDrill?
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
@@ -83,6 +92,9 @@ struct SessionFeedbackView: View {
                 overallCard
 
                 section("Skill Breakdown") { skillCard }
+                if !workOn.isEmpty {
+                    section("Things to work on") { workOnCard }
+                }
                 if let partnerFeedback {
                     section("Partner Feedback") { PartnerFeedbackCard(feedback: partnerFeedback) }
                 }
@@ -130,6 +142,9 @@ struct SessionFeedbackView: View {
                 pointsChange: feedback.pointsChange,
                 initialMoment: openMoment
             )
+        }
+        .navigationDestination(item: $focusDrill) { focus in
+            DrillDetailView(focus: focus, session: drillSession)
         }
     }
 
@@ -243,6 +258,72 @@ struct SessionFeedbackView: View {
             }
         }
         .feedbackCard()
+    }
+
+    // MARK: Things to work on
+
+    /// This session's weak skills, each with what was noticed and a drill for it.
+    private var workOn: [FocusDrill] {
+        guard let drillMode, !feedback.isLoading else { return [] }
+        return FocusDrill.recommendations(scores: report.scores, findings: report.findings, mode: drillMode)
+    }
+
+    private var workOnCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(workOn.enumerated()), id: \.element.id) { index, item in
+                if index > 0 {
+                    Divider().overlay(FeedbackColor.divider).padding(.vertical, 14)
+                }
+                workOnRow(item)
+            }
+        }
+        .feedbackCard()
+    }
+
+    private func workOnRow(_ item: FocusDrill) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(item.skill.feedbackName)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(FeedbackColor.plum)
+                Spacer()
+                Text("\(item.sessionScore)")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(item.sessionScore < 80 ? FeedbackColor.rustText : FeedbackColor.oliveText)
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                if item.evidence.isEmpty {
+                    Text(item.sessionScore < 80
+                         ? "Your lowest score this \(item.mode.title.lowercased())."
+                         : "Already strong. A quick drill keeps it sharp.")
+                } else {
+                    ForEach(item.evidence.prefix(2), id: \.self) { Text($0) }
+                }
+            }
+            .font(.system(size: 13))
+            .foregroundStyle(FeedbackColor.plumSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+
+            Button {
+                focusDrill = item
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: item.kind.icon)
+                    Text(item.buttonTitle)
+                    Spacer(minLength: 4)
+                    Image(systemName: "arrow.right")
+                }
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(FeedbackColor.orange)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(FeedbackColor.apricotFill, in: RoundedRectangle(cornerRadius: 12))
+                .contentShape(RoundedRectangle(cornerRadius: 12))
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens a short drill on \(item.skill.displayName.lowercased()) where you can pick the prompt")
+        }
     }
 
     // MARK: Moments
@@ -423,6 +504,20 @@ extension SessionFeedback {
 
 #Preview {
     NavigationStack {
-        SessionFeedbackView(feedback: .sample)
+        SessionFeedbackView(
+            feedback: .sample,
+            report: AnalysisReport(
+                scores: SessionScores(engagement: 57, confidence: 88, clarity: 72, content: nil),
+                summary: "",
+                metrics: [],
+                findings: [
+                    Finding(start: 12, duration: 0, message: "Filler word: \"um\"", kind: .filler, term: "um"),
+                    Finding(start: 40, duration: 0, message: "Filler word: \"um\"", kind: .filler, term: "um"),
+                    Finding(start: 161, duration: 30, message: "Rushed here (~205 wpm)", kind: .rushed),
+                ]
+            ),
+            drillMode: .interview
+        )
     }
+    .environment(AuthManager())
 }

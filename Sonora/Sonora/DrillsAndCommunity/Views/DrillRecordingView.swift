@@ -21,6 +21,9 @@ struct DrillRecordingRequest: Identifiable {
     let coachNote: String
     let sourceSession: Session?
     let responseMode: DrillResponseMode
+    /// The skill a focus drill targets and its score in the source session. nil =
+    /// target the source session's weakest skill.
+    var focus: (skill: String, sessionScore: Int)? = nil
 }
 
 struct DrillRecordingView: View {
@@ -466,7 +469,8 @@ final class DrillRecordingModel {
 
         phase = .analyzing("Saving your drill…")
         let scores = result.report.scores
-        let target = request.sourceSession?.sessionSkillScore?.weakest
+        let target = request.focus.map { (name: $0.skill, score: $0.sessionScore) }
+            ?? request.sourceSession?.sessionSkillScore?.weakest
         let skillScore = target.flatMap { Self.score(named: $0.name, in: scores) } ?? result.overall
         let improvement = target.map { skillScore - $0.score } ?? 0
 
@@ -478,6 +482,7 @@ final class DrillRecordingModel {
                 prompt: request.prompt,
                 coachNote: request.coachNote,
                 sourceSession: request.sourceSession,
+                focusSkill: request.focus.map { Skill(id: $0.skill.lowercased(), score: $0.sessionScore, summary: "") },
                 duration: recording.seconds,
                 transcript: words.map(\.text).joined(separator: " "),
                 summary: result.report.summary,
