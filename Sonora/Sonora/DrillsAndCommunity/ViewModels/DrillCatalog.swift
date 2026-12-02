@@ -135,6 +135,7 @@ enum DrillCatalog {
         case let debate as DrillTaskType: debate.skill
         case let interview as InterviewDrillType: interview.skill
         case let presentation as PresentationDrillType: presentation.skill
+        case let focus as FocusDrillType: focus.skill
         default: .content
         }
     }
