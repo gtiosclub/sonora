@@ -29,7 +29,7 @@ struct PairingSetupView: View {
         "Debate"
     ]
 
-    let practicePartners = ["Live person", "AI partner"]
+    let practicePartners = ["AI partner", "Live person"]
 
     /// `initialPartner`: "Live person" or "AI partner", pre-selected when the screen opens.
     init(initialPartner: String = "Live person") {
