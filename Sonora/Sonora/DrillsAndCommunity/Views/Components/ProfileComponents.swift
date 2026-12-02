@@ -53,11 +53,7 @@ struct ProfileCard<Content: View>: View {
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color(.systemBackground)))
-            .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(Color(.systemGray5), lineWidth: 2)
-            )
+            .glassCard(cornerRadius: 18)
     }
 }
 

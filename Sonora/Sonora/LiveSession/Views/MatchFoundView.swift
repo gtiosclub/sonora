@@ -235,11 +235,7 @@ struct MatchFoundView: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity)
-        .background(Color.white, in: RoundedRectangle(cornerRadius: 22))
-        .overlay(
-            RoundedRectangle(cornerRadius: 22)
-                .stroke(HomeColor.lavender, lineWidth: 1.5)
-        )
+        .glassCard(cornerRadius: 22)
         .shadow(
             color: HomeColor.purple.opacity(0.06),
             radius: 10,
@@ -275,14 +271,7 @@ struct MatchFoundView: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            HomeColor.olive.opacity(0.12),
-            in: RoundedRectangle(cornerRadius: 20)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 20)
-                .stroke(HomeColor.olive.opacity(0.2), lineWidth: 1)
-        )
+        .glassCard(cornerRadius: 20, tint: HomeColor.olive.opacity(0.12))
     }
     
     private var acceptedStatus: some View {
@@ -304,10 +293,7 @@ struct MatchFoundView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity)
-        .background(
-            HomeColor.olive.opacity(0.15),
-            in: RoundedRectangle(cornerRadius: 15)
-        )
+        .glassCard(cornerRadius: 15, tint: HomeColor.olive.opacity(0.15))
     }
     
     private var opponentProfileSheet: some View {
@@ -377,14 +363,7 @@ struct MatchFoundView: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(18)
-                    .background(
-                        Color.white,
-                        in: RoundedRectangle(cornerRadius: 22)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 22)
-                            .stroke(HomeColor.lavender, lineWidth: 1.5)
-                    )
+                    .glassCard(cornerRadius: 22)
 
                     // Full profile button
                     if let opponentID {

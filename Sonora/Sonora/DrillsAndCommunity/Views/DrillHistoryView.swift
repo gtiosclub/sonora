@@ -57,8 +57,7 @@ struct DrillHistoryView: View {
                             .buttonStyle(.plain)
                         }
                     }
-                    .background(.white, in: RoundedRectangle(cornerRadius: 16))
-                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(HomeColor.border.opacity(0.7)))
+                    .glassCard(cornerRadius: 16)
                 }
             }
             .padding(.horizontal, 20)
@@ -111,83 +110,55 @@ struct DrillHistoryView: View {
     }
 }
 
-/// One past drill: what it was, the recorded response, the coach's note, and what it
-/// earned. The drill (with its recording) can be posted to the feed from here.
+/// One past drill, laid out like the drill feedback screen (and the session feedback
+/// screen it follows): score, skill breakdown, the recorded response, then details.
+/// The drill (with its recording) can be posted to the feed from here.
 struct DrillHistoryDetailView: View {
     let drill: Drill
 
     @State private var showPost = false
     @State private var posted = false
+    @State private var showTranscript = false
     // lazy inside PostService, so this doesn't touch Firebase until posting
     @State private var postService = PostService()
 
+    private var feedback: DrillFeedback {
+        .make(from: drill, xp: XPService.drillXP(for: drill))
+    }
+
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                DrillTopBar(title: "Drill")
-
-                DrillBanner(
-                    mood: .happy,
-                    title: drill.subSkill,
-                    message: drill.prompt,
-                    badge: drill.date.formatted(date: .abbreviated, time: .shortened)
+            VStack(alignment: .leading, spacing: 22) {
+                FeedbackHeader(
+                    title: "Drill feedback",
+                    subtitle: "\(drill.subSkill) · \(drill.date.formatted(date: .abbreviated, time: .omitted))",
+                    backTitle: "Past drills",
+                    mascotAsset: "TuxleyHappy"
                 )
+                DrillScoreCard(feedback: feedback)
+                section("Skill breakdown") { DrillSkillBreakdown(skills: feedback.skills) }
 
                 if let path = drill.recordingPath {
-                    VStack(alignment: .leading, spacing: 10) {
-                        DrillSectionHeader("Your response")
-                        DrillRecordingPlayer(path: path, isVideo: drill.recordingIsVideo ?? false)
+                    section("Your response") {
+                        VStack(alignment: .leading, spacing: 14) {
+                            DrillRecordingPlayer(path: path, isVideo: drill.recordingIsVideo ?? false)
+                            if !drill.transcript.isEmpty { transcriptToggle }
+                        }
+                        .feedbackCard()
                     }
-                    .drillCard()
+                } else if !drill.transcript.isEmpty {
+                    section("Your response") { transcriptToggle.feedbackCard() }
                 }
 
-                if !drill.summary.isEmpty {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Label("Coach's note", systemImage: drill.kindIcon)
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(HomeColor.purple)
-                        Text(drill.summary)
-                            .font(.system(size: 15))
-                            .foregroundStyle(HomeColor.text)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .drillCard()
-                }
-
-                VStack(spacing: 12) {
-                    detailRow("Mode", drill.mode.title)
-                    detailRow("Based on", drill.sourceSession?.displayPrompt ?? "A practice prompt")
-                    if drill.skill.id != "general" {
-                        detailRow("Skill worked on", drill.skill.id.capitalized)
-                    }
-                    if drill.improvement != 0 {
-                        detailRow("Improvement", "\(drill.improvement > 0 ? "+" : "")\(drill.improvement)")
-                    }
-                    detailRow("XP earned", "\(XPService.drillXP(for: drill))")
-                }
-                .drillCard()
-
-                if !drill.transcript.isEmpty {
-                    textCard("What you said", drill.transcript)
-                }
-                if !drill.results.isEmpty {
-                    textCard("Results", drill.results)
-                }
-
-                Button {
-                    showPost = true
-                } label: {
-                    Label(posted ? "Posted" : drill.recordingPath == nil ? "Post this drill" : "Post your recording",
-                          systemImage: posted ? "checkmark" : "square.and.arrow.up")
-                }
-                .buttonStyle(DrillPrimaryButtonStyle())
-                .disabled(posted)
+                section("Details") { detailsCard }
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
+            .padding(.horizontal, 24)
+            .padding(.top, 8)
+            .padding(.bottom, 24)
         }
-        .background(HomeColor.background.ignoresSafeArea())
+        .background(FeedbackColor.background.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
+        .safeAreaInset(edge: .bottom) { postBar }
         .sheet(isPresented: $showPost) {
             NewPostView(
                 postService: postService,
@@ -204,28 +175,81 @@ struct DrillHistoryDetailView: View {
         }
     }
 
+    /// "What you said", collapsed by default so the page stays short.
+    private var transcriptToggle: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) { showTranscript.toggle() }
+            } label: {
+                HStack {
+                    Text("What you said")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(FeedbackColor.plum)
+                    Spacer()
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(FeedbackColor.plumSecondary)
+                        .rotationEffect(.degrees(showTranscript ? 180 : 0))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if showTranscript {
+                Text(drill.transcript)
+                    .font(.system(size: 14))
+                    .foregroundStyle(FeedbackColor.plum)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var detailsCard: some View {
+        VStack(spacing: 12) {
+            detailRow("Based on", drill.sourceSession?.displayPrompt ?? "A practice prompt")
+            Rectangle().fill(FeedbackColor.divider).frame(height: 1)
+            detailRow("XP earned", "+\(feedback.xp)")
+        }
+        .feedbackCard()
+    }
+
     private func detailRow(_ label: String, _ value: String) -> some View {
         HStack(alignment: .top) {
             Text(label)
-                .font(.subheadline)
-                .foregroundStyle(HomeColor.inactive)
+                .font(.system(size: 14))
+                .foregroundStyle(FeedbackColor.plumSecondary)
             Spacer(minLength: 12)
             Text(value)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(HomeColor.text)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(FeedbackColor.plum)
                 .multilineTextAlignment(.trailing)
         }
     }
 
-    private func textCard(_ title: String, _ text: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            DrillSectionHeader(title)
-            Text(text)
-                .font(.system(size: 15))
-                .foregroundStyle(HomeColor.text)
-                .fixedSize(horizontal: false, vertical: true)
+    private var postBar: some View {
+        Button {
+            showPost = true
+        } label: {
+            Label(posted ? "Posted" : drill.recordingPath == nil ? "Post this drill" : "Post your recording",
+                  systemImage: posted ? "checkmark" : "square.and.arrow.up")
         }
-        .drillCard()
+        .buttonStyle(FeedbackPrimaryButtonStyle())
+        .disabled(posted)
+        .opacity(posted ? 0.6 : 1)
+        .padding(.horizontal, 24)
+        .padding(.top, 12)
+        .padding(.bottom, 8)
+        .background(
+            LinearGradient(colors: [FeedbackColor.background.opacity(0), FeedbackColor.background],
+                           startPoint: .top, endPoint: .center)
+                .ignoresSafeArea(edges: .bottom)
+        )
+    }
+
+    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            FeedbackSectionTitle(title)
+            content()
+        }
     }
 }
 

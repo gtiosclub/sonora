@@ -43,6 +43,11 @@ struct Session: Identifiable, Codable, Equatable {
     var roles: [String: String]?
     var turnIndex: Int?
     var turnStartedAt: Date?
+    /// When each participant's own clip started recording, keyed by userID. Written by
+    /// `RecordingFinisher` from the recording device's Agora start times. Used to map a
+    /// turn boundary (`turnStartedAt`) into an offset within each clip, so interview and
+    /// speech analysis can score only the turn where that person had the floor.
+    var recordingStarts: [String: Date]? = nil
 
     /// The skill scores for one participant. Debates store a per-user map
     /// (`userScores`); solo sessions use the single `sessionSkillScore`. Falls back to

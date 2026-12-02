@@ -18,6 +18,10 @@ struct LiveSessionAnalysisView: View {
     var onFinish: () -> Void = {}
 
     @State private var phase: Phase = .preparing
+    /// One continuous loading bar for the whole flow: it advances here through the
+    /// upload/download prep, then is handed to `SessionReviewView` which continues it
+    /// through analysis.
+    @State private var progress = AnalysisProgress()
 
     private enum Phase {
         case preparing
@@ -56,11 +60,9 @@ struct LiveSessionAnalysisView: View {
         Group {
             switch phase {
             case .preparing:
-                statusView(
-                    title: "Preparing your analysis…",
-                    subtitle: "We're processing your recording. This can take a moment.",
-                    showsProgress: true
-                )
+                AnalysisLoadingView(progress: progress,
+                                    subtitle: "We're processing your recording. This can take a moment.")
+                    .overlay(alignment: .topTrailing) { closeButton }
             case .failed(let message):
                 statusView(title: "Analysis unavailable", subtitle: message, showsProgress: false)
             case .debateReady(let report, let urls):
@@ -72,23 +74,32 @@ struct LiveSessionAnalysisView: View {
                     speechType: speechType,
                     userID: userID,
                     sessionID: session.id,
-                    note: soloNote
+                    note: soloNote,
+                    perUserScores: SessionStructure.isPerUserScored(session),
+                    // A background analysis is only written by the recording device's user
+                    // (participants.first) and only for non-debate modes; everyone else
+                    // analyzes their own clip without waiting.
+                    expectsBackgroundReport: session.mode != .debate && session.participants.first == userID,
+                    progress: progress
                 )
                 // SessionFeedbackView hides the nav bar, so add an explicit way out.
-                .overlay(alignment: .topTrailing) {
-                    Button(action: onFinish) {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(FeedbackColor.plum)
-                            .frame(width: 32, height: 32)
-                            .background(.ultraThinMaterial, in: Circle())
-                    }
-                    .padding(.top, 6)
-                    .padding(.trailing, 16)
-                }
+                .overlay(alignment: .topTrailing) { closeButton }
             }
         }
         .task { await prepare() }
+    }
+
+    /// Explicit way out of the flow (the feedback/loading screens hide the nav bar).
+    private var closeButton: some View {
+        Button(action: onFinish) {
+            Image(systemName: "xmark")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(FeedbackColor.plum)
+                .frame(width: 32, height: 32)
+                .background(.ultraThinMaterial, in: Circle())
+        }
+        .padding(.top, 6)
+        .padding(.trailing, 16)
     }
 
     @ViewBuilder
@@ -123,9 +134,20 @@ struct LiveSessionAnalysisView: View {
 
     private func prepareSolo() async {
         do {
+            progress.advance(to: .preparing)
             let path = try await awaitVideoPath()
+            progress.advance(to: .downloading)
             let localURL = try await RecordingDownloader.download(path: path)
-            phase = .ready(localURL)
+            // Interview/speech are scored on this user's turn only, so trim their clip to
+            // that window before handing it off (so analysis AND playback both cover just
+            // the turn, and findings line up with the video). Whole clip otherwise.
+            let clip: URL
+            if let window = await speakingWindow() {
+                clip = (try? await MediaTrimmer.trim(localURL, to: window)) ?? localURL
+            } else {
+                clip = localURL
+            }
+            phase = .ready(clip)
         } catch let error as PrepError {
             phase = .failed(error.message)
         } catch {
@@ -133,18 +155,36 @@ struct LiveSessionAnalysisView: View {
         }
     }
 
+    /// This user's clip-relative speaking-turn window for interview/speech, read from the
+    /// up-to-date session doc (turn boundary + per-clip start times are written after the
+    /// call ends). Nil → analyze the whole clip (debate / AI / missing timing).
+    private func speakingWindow() async -> ClosedRange<TimeInterval>? {
+        guard SessionStructure.isPerUserScored(session) else { return nil }
+        let ref = Firestore.firestore().collection("Sessions").document(session.id)
+        guard let snapshot = try? await ref.getDocument(),
+              let fresh = try? decodeSession(snapshot) else { return nil }
+        return SessionStructure.speakingWindow(for: userID, in: fresh)
+    }
+
     /// Debate flow: reuse the stored two-sided report if present; otherwise wait for
     /// both clips to finish uploading, download them, analyze both debaters + judge a
     /// winner, and save it once so both players see the same result.
     private func prepareDebate() async {
         let store = DebateReportStore()
-        do {
-            if let stored = try? await store.load(sessionID: session.id) {
-                phase = .debateReady(stored, [:])   // cached: no local clips to play
-                return
-            }
+        let stored = try? await store.load(sessionID: session.id)
 
+        // Use the stored report when it's valid — both debaters present and scored. That
+        // covers essentially every debate going forward; only older one-sided/failed
+        // reports fall through to a fresh analysis.
+        if let stored, Self.isComplete(stored) {
+            phase = .debateReady(stored, [:])   // cached: no local clips to play
+            return
+        }
+
+        do {
+            progress.advance(to: .preparing)
             let paths = try await awaitDebateVideoPaths()
+            progress.advance(to: .downloading)
             var urls: [String: URL] = [:]
             for (uid, path) in paths {
                 if let url = try? await RecordingDownloader.download(path: path) { urls[uid] = url }
@@ -155,24 +195,41 @@ struct LiveSessionAnalysisView: View {
             }
             guard sides.count == 2 else { throw PrepError.stillProcessing }
 
+            progress.advance(to: .analyzing)
             let report = await DebateAnalyzer().analyze(sides: sides, prompt: session.prompt)
 
             // Both debaters' devices may analyze independently, so their scores/winner can
-            // differ. Converge on ONE report: if the other device already stored one while
-            // we were analyzing, keep that; otherwise store ours (and each debater's scores
-            // on the session, resolved per user via Session.skillScore(for:)). Then display
-            // whatever is authoritative in storage so both ends show identical results.
-            if (try? await store.load(sessionID: session.id)) == nil {
+            // differ. Converge on ONE report: if the other device already stored a valid
+            // one while we were analyzing, keep that; otherwise store ours (and each
+            // debater's scores on the session, resolved per user via Session.skillScore(for:)).
+            // Then display whatever is authoritative in storage so both ends show the same.
+            let existing = try? await store.load(sessionID: session.id)
+            if existing == nil || !Self.isComplete(existing!) {
                 try? await store.save(report, sessionID: session.id)
                 try? await AnalysisReportStore().saveDebate(report, sessionID: session.id)
             }
-            let authoritative = (try? await store.load(sessionID: session.id)) ?? report
+            let latest = try? await store.load(sessionID: session.id)
+            let authoritative = latest.flatMap { Self.isComplete($0) ? $0 : nil } ?? report
             phase = .debateReady(authoritative, urls)
-        } catch let error as PrepError {
-            phase = .failed(error.message)
         } catch {
-            phase = .failed("We couldn't load the debate recordings. \(error.localizedDescription)")
+            // Re-analysis couldn't complete (clips missing/still uploading, analysis error).
+            // Fall back to whatever's stored — even if incomplete — so the screen isn't
+            // blank; only surface an error when there's nothing stored at all.
+            if let stored {
+                phase = .debateReady(stored, [:])
+            } else if let prep = error as? PrepError {
+                phase = .failed(prep.message)
+            } else {
+                phase = .failed("We couldn't load the debate recordings. \(error.localizedDescription)")
+            }
         }
+    }
+
+    /// A debate report is valid to show as-is when both debaters are present and each
+    /// has a real (non-zero) score. Older one-sided or failed reports aren't, so they're
+    /// re-analyzed instead of displayed.
+    private static func isComplete(_ report: DebateReport) -> Bool {
+        report.sides.count == 2 && report.sides.allSatisfy { $0.overall > 0 }
     }
 
     /// Polls the session document until the recording's storage path is available,

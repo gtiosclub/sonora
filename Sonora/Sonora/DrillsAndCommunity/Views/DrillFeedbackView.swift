@@ -8,76 +8,83 @@ import SwiftUI
 // MARK: - Model
 
 /// Summary shown after a drill is finished, built from the completion `Outcome`.
-///
-/// It's the drill-scoped cousin of the Analysis session-feedback screen: one score
-/// for the drill, a short per-aspect breakdown (pace, filler words, clarity…), and
-/// the streak. Drill-response scoring isn't built yet, so `score`/`metrics` fall back
-/// to a "not scored yet" state until that lands.
+/// Laid out like the session feedback screen (SessionFeedbackView): header, overall
+/// score card, skill breakdown, then a compact rewards row.
 struct DrillFeedback: Identifiable, Hashable {
     let id = UUID()
-    let drillTitle: String          // e.g. "Cut the Filler Words"
-    /// Overall drill score, 0...100. Nil until drill responses are scored.
+    let drillTitle: String              // e.g. "STAR answer"
+    let modeTitle: String               // "Interview"
+    let duration: String                // "1 min 12 sec"
+    /// The drilled skill's score on the response, 0...100. Nil = not scored.
     let score: Int?
-    /// Short line beside the score, e.g. "Nice progress!".
-    let encouragement: String
-    /// The user's initial for the avatar badge. Nil hides it.
-    let userInitial: String?
-    /// Per-aspect rows under the score. Empty until drill responses are scored.
-    let metrics: [DrillMetricRow]
+    /// The skill the drill targeted ("Clarity"). Nil for a starter drill.
+    let focusSkill: String?
+    /// Points gained on the focus skill vs the source session. Nil = nothing to compare to.
+    let improvement: Int?
+    /// All four skills of the recorded response. Empty = not scored.
+    let skills: [DrillSkillScore]
+    let xp: Int
     let streak: Int
-    /// Drills finished today, for the daily-goal line. Nil hides that line.
-    let dailyGoalCompleted: Int?
-    let dailyGoalTarget: Int
+    let dailyGoalMet: Bool
 }
 
-/// One aspect row in the score card: a name, a short verdict, and a bar.
-struct DrillMetricRow: Identifiable, Hashable {
-    let id = UUID()
-    let name: String        // "Pace"
-    let detail: String      // "A little fast · 158 wpm"
-    let progress: Double    // 0...1
-    let tone: Tone
-
-    /// Good aspects use the olive bar; ones to work on use the warm orange.
-    enum Tone: Hashable { case good, warn }
+/// One row in the skill breakdown.
+struct DrillSkillScore: Identifiable, Hashable {
+    var id: String { name }
+    let name: String
+    /// 0...100, nil = this skill wasn't scored (e.g. Content).
+    let score: Int?
+    let isFocus: Bool
 }
 
 extension DrillFeedback {
-    /// Builds the summary from a finished drill. Everything the screen needs already
-    /// lives on the saved `Drill`, so the view stays a pure function of the outcome.
+    /// Builds the summary from a finished drill. Everything lives on the saved `Drill`,
+    /// so the view stays a pure function of the outcome.
     static func make(
         from outcome: DrillCompletionService.Outcome,
-        userInitial: String? = nil,
-        dailyGoalCompleted: Int? = nil,
-        dailyGoalTarget: Int = StreakService.dailyGoalDrills
+        dailyGoalMet: Bool = true
     ) -> DrillFeedback {
-        let drill = outcome.drill
-        // `results` is empty until a drill response is scored; treat that as "not scored".
-        let scored = !drill.results.isEmpty
+        make(from: outcome.drill, xp: outcome.xp, streak: outcome.streak.streak, dailyGoalMet: dailyGoalMet)
+    }
+
+    /// From a saved drill (e.g. Past drills, where there's no completion outcome).
+    static func make(from drill: Drill, xp: Int, streak: Int = 0, dailyGoalMet: Bool = false) -> DrillFeedback {
+        let scored = drill.scores != nil || !drill.results.isEmpty
+        // "general" is the starter-drill placeholder skill (no source session).
+        let focus = drill.skill.id == "general" ? nil : drill.skill.id.capitalized
+        let skills: [DrillSkillScore] = drill.scores.map { s in
+            [
+                DrillSkillScore(name: "Clarity", score: s.clarity, isFocus: focus == "Clarity"),
+                DrillSkillScore(name: "Confidence", score: s.confidence, isFocus: focus == "Confidence"),
+                DrillSkillScore(name: "Engagement", score: s.engagement, isFocus: focus == "Engagement" || focus == "Engaging"),
+                DrillSkillScore(name: "Content", score: s.content, isFocus: focus == "Content"),
+            ]
+        } ?? []
+
         return DrillFeedback(
             drillTitle: drill.subSkill,
+            modeTitle: drill.mode.title,
+            duration: durationText(drill.duration),
             score: scored ? drill.skill.score : nil,
-            encouragement: encouragement(scored: scored, improvement: drill.improvement),
-            userInitial: userInitial,
-            metrics: [],   // drill-response metrics aren't produced yet
-            streak: outcome.streak.streak,
-            dailyGoalCompleted: dailyGoalCompleted,
-            dailyGoalTarget: dailyGoalTarget
+            focusSkill: focus,
+            improvement: drill.sourceSession == nil ? nil : drill.improvement,
+            skills: skills,
+            xp: xp,
+            streak: streak,
+            dailyGoalMet: dailyGoalMet
         )
     }
 
-    private static func encouragement(scored: Bool, improvement: Int) -> String {
-        guard scored else { return "Drill saved!" }
-        if improvement > 0 { return "Nice progress!" }
-        if improvement < 0 { return "Keep practicing" }
-        return "Keep it up!"
+    private static func durationText(_ seconds: Double) -> String {
+        let total = Int(seconds.rounded())
+        guard total > 0 else { return "Drill" }
+        return total < 60 ? "\(total) sec" : "\(total / 60) min \(total % 60) sec"
     }
 }
 
 // MARK: - Screen
 
-/// Feedback screen shown after finishing a drill. Styled to match the home/drill
-/// screens (home palette, Tuxley, soft cards), not the Analysis transcript screen.
+/// Feedback screen shown after finishing a drill, styled like the session feedback screen.
 struct DrillFeedbackView: View {
     let feedback: DrillFeedback
     /// Back chevron. Runs before `dismiss`.
@@ -91,277 +98,248 @@ struct DrillFeedbackView: View {
 
     @Environment(\.dismiss) private var dismiss
 
-    private var scoreText: String { feedback.score.map(String.init) ?? "—" }
-
     var body: some View {
         ScrollView {
-            VStack(spacing: 20) {
-                topBar
-                hero
-                scoreCard
-                streakPill
+            VStack(alignment: .leading, spacing: 22) {
+                FeedbackHeader(
+                    title: "Drill feedback",
+                    subtitle: "\(feedback.drillTitle) · \(feedback.duration)",
+                    backTitle: "Drill",
+                    mascotAsset: "TuxleyHappy"
+                )
+                DrillScoreCard(feedback: feedback)
+                section("Skill breakdown") { DrillSkillBreakdown(skills: feedback.skills) }
+                section("Rewards") { rewardsRow }
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, 24)
             .padding(.top, 8)
-            .padding(.bottom, 16)
+            .padding(.bottom, 24)
         }
-        .background(HomeColor.background.ignoresSafeArea())
+        .background(FeedbackColor.background.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .safeAreaInset(edge: .bottom) { actionBar }
     }
 
-    // MARK: Top bar
+    // MARK: Rewards
 
-    private var topBar: some View {
-        HStack {
-            Button {
-                onBack()
-                dismiss()
-            } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(HomeColor.inactive)
-            }
-            Spacer()
-            Text("Practice Drills")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(HomeColor.purple)
+    private var rewardsRow: some View {
+        HStack(spacing: 10) {
+            rewardChip(icon: "star.fill", value: "+\(feedback.xp)", label: "XP", tint: FeedbackColor.olive)
+            rewardChip(icon: "flame.fill", value: "\(feedback.streak)", label: "day streak", tint: FeedbackColor.orange)
+            rewardChip(icon: feedback.dailyGoalMet ? "checkmark.circle.fill" : "circle",
+                       value: feedback.dailyGoalMet ? "Done" : "—", label: "daily goal", tint: FeedbackColor.plum)
         }
     }
 
-    // MARK: Hero
-
-    private var hero: some View {
-        VStack(spacing: 10) {
-            Tuxley(mood: .happy)
-                .frame(width: 96, height: 104)
-                .accessibilityHidden(true)
-            Text("Drill complete!")
-                .font(.system(size: 34, weight: .heavy))
-                .foregroundStyle(HomeColor.text)
-            Text(feedback.drillTitle)
-                .font(.system(size: 15))
-                .foregroundStyle(HomeColor.inactive)
-                .multilineTextAlignment(.center)
+    private func rewardChip(icon: String, value: String, label: String, tint: Color) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: icon)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(tint)
+            Text(value)
+                .font(.system(size: 20, weight: .bold))
+                .foregroundStyle(FeedbackColor.plum)
+            Text(label)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(FeedbackColor.plumSecondary)
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 4)
-    }
-
-    // MARK: Score card
-
-    private var scoreCard: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Your score")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(HomeColor.text)
-                    HStack(alignment: .firstTextBaseline, spacing: 2) {
-                        Text(scoreText)
-                            .font(.system(size: 46, weight: .heavy))
-                            .foregroundStyle(HomeColor.text)
-                        Text("/100")
-                            .font(.system(size: 16))
-                            .foregroundStyle(HomeColor.inactive)
-                    }
-                }
-                Spacer(minLength: 8)
-                if let initial = feedback.userInitial {
-                    avatar(initial)
-                }
-                Text(feedback.encouragement)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(HomeColor.text)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            if feedback.metrics.isEmpty {
-                Text("We'll break down your pace, filler words and clarity here once drill recordings are analyzed.")
-                    .font(.system(size: 13))
-                    .foregroundStyle(HomeColor.inactive)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                VStack(spacing: 16) {
-                    ForEach(feedback.metrics) { metricRow($0) }
-                }
-            }
-        }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(HomeColor.yellow.opacity(0.6), in: RoundedRectangle(cornerRadius: 22))
-    }
-
-    private func metricRow(_ row: DrillMetricRow) -> some View {
-        let color = row.tone == .warn ? HomeColor.orange : HomeColor.olive
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(row.name)
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(HomeColor.text)
-                Spacer()
-                Text(row.detail)
-                    .font(.system(size: 13))
-                    .foregroundStyle(row.tone == .warn ? HomeColor.orange : HomeColor.inactive)
-                    .multilineTextAlignment(.trailing)
-            }
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(HomeColor.lavender.opacity(0.7))
-                    Capsule().fill(color)
-                        .frame(width: geo.size.width * max(0, min(row.progress, 1)))
-                }
-            }
-            .frame(height: 10)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private func avatar(_ initial: String) -> some View {
-        Text(initial)
-            .font(.system(size: 18, weight: .bold))
-            .foregroundStyle(.white)
-            .frame(width: 44, height: 44)
-            .background(HomeColor.purple, in: Circle())
-            .accessibilityHidden(true)
-    }
-
-    // MARK: Streak
-
-    private var streakPill: some View {
-        HStack(spacing: 12) {
-            HStack(spacing: 4) {
-                Image(systemName: "flame.fill")
-                    .font(.system(size: 16, weight: .bold))
-                Text("\(feedback.streak)")
-                    .font(.system(size: 16, weight: .bold))
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text("\(feedback.streak)-day streak. Keep it going!")
-                    .font(.system(size: 14, weight: .semibold))
-                if let done = feedback.dailyGoalCompleted {
-                    Text("Daily goal: \(min(done, feedback.dailyGoalTarget)) of \(feedback.dailyGoalTarget) drill\(feedback.dailyGoalTarget == 1 ? "" : "s") complete")
-                        .font(.system(size: 12))
-                        .opacity(0.9)
-                }
-            }
-            Spacer(minLength: 0)
-        }
-        .foregroundStyle(.white)
-        .padding(.horizontal, 16)
         .padding(.vertical, 14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(HomeColor.olive, in: RoundedRectangle(cornerRadius: 16))
+        .glassCard(cornerRadius: 16)
         .accessibilityElement(children: .combine)
     }
 
     // MARK: Actions
 
     private var actionBar: some View {
-        VStack(spacing: 10) {
-            Button {
+        VStack(spacing: 12) {
+            Button("Next drill") {
                 onNextDrill()
                 dismiss()
-            } label: {
-                Text("Next recommended drill")
             }
-            .buttonStyle(OrangePrimaryButtonStyle())
+            .buttonStyle(FeedbackPrimaryButtonStyle())
 
-            HStack(spacing: 12) {
-                Button {
+            HStack(spacing: 28) {
+                Button("Retry") {
                     onRetry()
                     dismiss()
-                } label: {
-                    Text("Retry").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(SecondaryDrillButtonStyle())
-
-                Button {
+                Button("Back to library") {
                     onBackToLibrary()
                     dismiss()
-                } label: {
-                    Text("Back to library").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(SecondaryDrillButtonStyle())
+            }
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(FeedbackColor.plum)
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 12)
+        .padding(.bottom, 8)
+        .background(
+            LinearGradient(colors: [FeedbackColor.background.opacity(0), FeedbackColor.background],
+                           startPoint: .top, endPoint: .center)
+                .ignoresSafeArea(edges: .bottom)
+        )
+    }
+
+    // MARK: Helpers
+
+    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            FeedbackSectionTitle(title)
+            content()
+        }
+    }
+}
+
+// MARK: - Shared pieces (also used by Past drills)
+
+/// The green score card at the top, like the session feedback screen's overall card.
+struct DrillScoreCard: View {
+    let feedback: DrillFeedback
+
+    var body: some View { overallCard }
+
+    private var overallCard: some View {
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(feedback.focusSkill.map { "\($0) score" } ?? "Drill score")
+                    .font(.system(size: 18, weight: .semibold))
+                Text(comparisonText)
+                    .font(.system(size: 12))
+                    .opacity(0.95)
+            }
+            Spacer(minLength: 12)
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                Text(feedback.score.map(String.init) ?? "—")
+                    .font(.system(size: 48, weight: .bold))
+                Text("/100")
+                    .font(.system(size: 15))
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 10)
-        .padding(.bottom, 10)
-        .background(HomeColor.background)
+        .foregroundStyle(.white)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 22)
+        .frame(maxWidth: .infinity)
+        .glassCard(cornerRadius: 20, tint: FeedbackColor.olive)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Score \(feedback.score.map(String.init) ?? "not available") out of 100. \(comparisonText)")
     }
+
+    private var comparisonText: String {
+        guard feedback.score != nil else { return "This drill wasn't scored" }
+        guard let change = feedback.improvement, let skill = feedback.focusSkill?.lowercased() else {
+            return "Your first try at this drill"
+        }
+        if change > 0 { return "↑ \(change) points on \(skill) vs your session" }
+        if change < 0 { return "↓ \(-change) points on \(skill) vs your session" }
+        return "Same \(skill) score as your session"
+    }
+
 }
 
-// MARK: - Button styles
+/// Skill bars for the four skills, with the drill's focus skill tagged.
+struct DrillSkillBreakdown: View {
+    let skills: [DrillSkillScore]
 
-/// Full-width primary action in the app's orange (the "next drill" CTA).
-private struct OrangePrimaryButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 16, weight: .bold))
-            .foregroundStyle(.white)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 16)
-            .background(HomeColor.orange, in: RoundedRectangle(cornerRadius: 16))
-            .opacity(configuration.isPressed ? 0.85 : 1)
-    }
-}
+    var body: some View { skillCard }
 
-/// White bordered secondary action (Retry / Back to library).
-private struct SecondaryDrillButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 15, weight: .semibold))
-            .foregroundStyle(HomeColor.text)
-            .padding(.vertical, 14)
-            .background(.white, in: RoundedRectangle(cornerRadius: 16))
-            .overlay(RoundedRectangle(cornerRadius: 16).stroke(HomeColor.border))
-            .opacity(configuration.isPressed ? 0.85 : 1)
+    private var skillCard: some View {
+        VStack(spacing: 18) {
+            if skills.isEmpty {
+                Text("No skill breakdown for this drill.")
+                    .font(.system(size: 14))
+                    .foregroundStyle(FeedbackColor.plumSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            ForEach(skills) { skill in
+                skillRow(skill)
+            }
+        }
+        .feedbackCard()
     }
+
+    private func skillRow(_ skill: DrillSkillScore) -> some View {
+        let good = (skill.score ?? 0) >= 70
+        return VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Text(skill.name)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(FeedbackColor.plum)
+                if skill.isFocus {
+                    Text("Focus")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(FeedbackColor.plum)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(FeedbackColor.lavenderLight, in: Capsule())
+                }
+                Spacer()
+                Text(skill.score.map(String.init) ?? "Not scored yet")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(skill.score == nil ? FeedbackColor.plumSecondary
+                                     : good ? FeedbackColor.oliveText : FeedbackColor.rustText)
+            }
+            FeedbackBar(progress: Double(skill.score ?? 0) / 100,
+                        color: good ? FeedbackColor.olive : FeedbackColor.yellow)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
 }
 
 // MARK: - Sample data + Previews
 
 #if DEBUG
 extension DrillFeedback {
-    /// Fully scored, matching the Figma mockup.
+    /// Drill made from a past session, with a focus skill to compare.
     static let sampleScored = DrillFeedback(
-        drillTitle: "Cut the Filler Words",
-        score: 82,
-        encouragement: "Nice progress!",
-        userInitial: "R",
-        metrics: [
-            DrillMetricRow(name: "Pace", detail: "A little fast · 158 wpm", progress: 0.62, tone: .warn),
-            DrillMetricRow(name: "Filler words", detail: "3 detected · down from 7", progress: 0.75, tone: .good),
-            DrillMetricRow(name: "Clarity", detail: "Clear, focused ideas", progress: 0.85, tone: .good),
+        drillTitle: "STAR answer",
+        modeTitle: "Interview",
+        duration: "1 min 12 sec",
+        score: 78,
+        focusSkill: "Content",
+        improvement: 9,
+        skills: [
+            DrillSkillScore(name: "Clarity", score: 82, isFocus: false),
+            DrillSkillScore(name: "Confidence", score: 64, isFocus: false),
+            DrillSkillScore(name: "Engagement", score: 71, isFocus: false),
+            DrillSkillScore(name: "Content", score: 78, isFocus: true),
         ],
-        streak: 7,
-        dailyGoalCompleted: 2,
-        dailyGoalTarget: 3
+        xp: 136,
+        streak: 4,
+        dailyGoalMet: true
     )
 
-    /// Freshly finished, delivery not yet scored (today's reality).
-    static let samplePending = DrillFeedback(
-        drillTitle: "STAR answer",
-        score: nil,
-        encouragement: "Drill saved!",
-        userInitial: "R",
-        metrics: [],
-        streak: 4,
-        dailyGoalCompleted: nil,
-        dailyGoalTarget: 3
+    /// Starter drill (no session to compare to).
+    static let sampleStarter = DrillFeedback(
+        drillTitle: "Closing statement",
+        modeTitle: "Debate",
+        duration: "48 sec",
+        score: 66,
+        focusSkill: nil,
+        improvement: nil,
+        skills: [
+            DrillSkillScore(name: "Clarity", score: 66, isFocus: false),
+            DrillSkillScore(name: "Confidence", score: 58, isFocus: false),
+            DrillSkillScore(name: "Engagement", score: 74, isFocus: false),
+            DrillSkillScore(name: "Content", score: nil, isFocus: false),
+        ],
+        xp: 125,
+        streak: 1,
+        dailyGoalMet: true
     )
 }
 
-#Preview("Scored") {
+#Preview("From a session") {
     NavigationStack {
         DrillFeedbackView(feedback: .sampleScored)
     }
 }
 
-#Preview("Not scored yet") {
+#Preview("Starter drill") {
     NavigationStack {
-        DrillFeedbackView(feedback: .samplePending)
+        DrillFeedbackView(feedback: .sampleStarter)
     }
 }
 #endif

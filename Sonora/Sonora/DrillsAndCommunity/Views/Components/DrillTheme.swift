@@ -12,15 +12,16 @@ import SwiftUI
 // which the Analysis transcript screen still uses.
 
 extension View {
-    /// White rounded card with the home page's soft border. Selected cards get a purple outline.
+    /// Glass card, like the home page's. Selected cards get a purple outline.
     func drillCard(selected: Bool = false) -> some View {
         padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.white, in: RoundedRectangle(cornerRadius: 18))
-            .overlay(
-                RoundedRectangle(cornerRadius: 18)
-                    .stroke(selected ? HomeColor.purple : HomeColor.border, lineWidth: selected ? 2 : 1)
-            )
+            .glassCard(cornerRadius: 18)
+            .overlay {
+                if selected {
+                    RoundedRectangle(cornerRadius: 18).stroke(HomeColor.purple, lineWidth: 2)
+                }
+            }
     }
 }
 
@@ -67,7 +68,7 @@ struct DrillBanner: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity)
-        .background(HomeColor.lavender, in: RoundedRectangle(cornerRadius: 22))
+        .glassCard(cornerRadius: 22, tint: HomeColor.lavender)
     }
 }
 

@@ -127,11 +127,7 @@ private struct FeedbackCardModifier: ViewModifier {
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(FeedbackColor.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .stroke(FeedbackColor.cardBorder, lineWidth: 1)
-            )
+            .glassCard(cornerRadius: 18)
     }
 }
 

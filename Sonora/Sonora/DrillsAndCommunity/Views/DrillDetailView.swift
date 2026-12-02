@@ -163,9 +163,8 @@ struct DrillDetailView: View {
             }
         }) { request in
             DrillRecordingView(request: request) { outcome in
-                let initial = auth.currentUser?.username.first.map { String($0).uppercased() }
                 // This drill counts toward today's goal (one a day, see StreakService).
-                pendingFeedback = .make(from: outcome, userInitial: initial, dailyGoalCompleted: 1)
+                pendingFeedback = .make(from: outcome, dailyGoalMet: true)
                 if let badge = outcome.newBadges.first {
                     unlockedBadge = badge
                     unlockedBadgeXP = outcome.xp

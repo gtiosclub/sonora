@@ -21,8 +21,13 @@ struct AnalysisReportStore {
     /// - Counts the session for the user (completed sessions, XP, badges), then
     ///   updates their SkillProfile averages.
     ///
+    /// `perUser` is for two-person interview/speech, where each participant is scored on
+    /// their own turn: the single `sessionSkillScore` field can't hold two people, so the
+    /// score is written to `userScores.{userID}` instead (same as debates), which readers
+    /// resolve via `Session.skillScore(for:)` / `ownSkillScore(for:)`.
+    ///
     /// Throws if the session document doesn't exist.
-    func save(_ report: AnalysisReport, sessionID: String, userID: String) async throws {
+    func save(_ report: AnalysisReport, sessionID: String, userID: String, perUser: Bool = false) async throws {
         let skillScore = SessionScoreMapper().make(from: report.scores, sessionID: sessionID, userID: userID)
         let encoded = try Firestore.Encoder().encode(skillScore)
 
@@ -50,6 +55,14 @@ struct AnalysisReportStore {
         // the user's SkillProfile. Its mode picks the overall's weights.
         let mode = (sessionDoc.get("mode") as? String).flatMap(Session.Mode.init(rawValue:)) ?? .speech
         await refreshSkillProfile(userID: userID, latest: skillScore, mode: mode)
+
+        // Per-user (interview/speech): keep each participant's own scores under the
+        // userScores map; leave the single sessionSkillScore field untouched (it can't
+        // represent two people), exactly like debates.
+        if perUser {
+            try await ref.updateData(["userScores.\(userID)": encoded])
+            return
+        }
 
         let existingOwner = sessionDoc.get("sessionSkillScore.userId") as? String
         guard existingOwner == nil || existingOwner == userID || existingOwner == "" else { return }

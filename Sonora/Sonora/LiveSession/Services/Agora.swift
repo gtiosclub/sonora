@@ -7,6 +7,11 @@ struct RecordedFiles: Sendable {
     var local: URL?
     var remote: URL?
     var remoteOffset: TimeInterval = 0
+    /// Wall-clock moment each recorder started, so analysis can map a session turn
+    /// boundary into an offset within each clip. `localStart` = the recording device's
+    /// own clip; `remoteStart` = the partner's clip (received stream).
+    var localStart: Date?
+    var remoteStart: Date?
 }
 
 final class AgoraManager: NSObject, ObservableObject {
@@ -122,7 +127,8 @@ final class AgoraManager: NSObject, ObservableObject {
         recorders.removeAll()
 
         let offset = max(0, (remoteStart ?? Date()).timeIntervalSince(localStart ?? Date()))
-        let result = RecordedFiles(local: localFile, remote: remoteFile, remoteOffset: offset)
+        let result = RecordedFiles(local: localFile, remote: remoteFile, remoteOffset: offset,
+                                   localStart: localStart, remoteStart: remoteStart)
         localFile = nil; remoteFile = nil; shouldRecord = false
         return result
     }
