@@ -44,13 +44,25 @@ nonisolated enum LiveNudge: String, Sendable {
 nonisolated private enum Tuning {
     static let debug = true                          // console logging
 
-    static let sampleInterval: TimeInterval = 2      // seconds between analyzed frames
-    static let windowSize = 5                        // samples considered (~10s)
-    static let badInWindow = 4                       // how many must be bad to nudge
+    /// DEMO MODE: much faster checks so nudges pop up within ~1-2 seconds.
+    /// Flip to false for real-world use (slower, fewer false alarms).
+    static let demo = true
+
+    /// DEMO ONLY: guarantee an eye-contact nudge N seconds after it becomes your
+    /// turn to speak, whether or not you looked away. nil = off.
+    static let forceEyeContactAfter: TimeInterval? = nil   // e.g. 3 to hardcode it
+
+    /// No eye-contact/posture nudges for this long after the session goes live or
+    /// the turn changes (lets people settle in, and the popup doesn't appear instantly).
+    static let startupGrace: TimeInterval = 3
+
+    static let sampleInterval: TimeInterval = demo ? 0.5 : 2   // seconds between analyzed frames
+    static let windowSize = demo ? 3 : 5                       // samples considered
+    static let badInWindow = demo ? 2 : 4                      // how many must be bad to nudge
 
     // Eye contact
-    static let maxYaw = 25.0                         // degrees
-    static let maxPitch = 25.0
+    static let maxYaw = demo ? 20.0 : 25.0           // degrees
+    static let maxPitch = demo ? 20.0 : 25.0
 
     // Posture (all from the face)
     static let maxHeadRoll = 12.0                    // degrees of head tilt
@@ -59,12 +71,15 @@ nonisolated private enum Tuning {
     static let baselineSamples = 5                   // frames used to learn "sitting normally"
 
     // Long answer
-    static let longAnswerSeconds: TimeInterval = 90
+    static let longAnswerSeconds: TimeInterval = demo ? 20 : 90
     static let speakingVolume = 12                   // Agora volume 0...255
     static let pauseSeconds: TimeInterval = 3        // silence this long resets the streak
 
-    static let sameNudgeCooldown: TimeInterval = 30
-    static let anyNudgeGap: TimeInterval = 10
+    /// Consecutive good readings needed to take a nudge off the screen.
+    static let goodToClear = 2
+
+    static let sameNudgeCooldown: TimeInterval = demo ? 8 : 30
+    static let anyNudgeGap: TimeInterval = demo ? 4 : 10
 }
 
 // MARK: - Engine
@@ -105,6 +120,12 @@ nonisolated final class LiveNudgeEngine: @unchecked Sendable {
 
     private var lastFiredAt: [LiveNudge: TimeInterval] = [:]
     private var lastAnyFiredAt: TimeInterval = -1000
+    private var demoForced = false
+    private var graceUntil: TimeInterval = 0
+    private var clearHandler: (@Sendable (LiveNudge) -> Void)?
+    private var shownNudge: LiveNudge?
+    private var gazeGoodStreak = 0
+    private var postureGoodStreak = 0
 
     private func log(_ message: String) {
         if Tuning.debug { print("🧭 Nudge:", message) }
@@ -121,17 +142,39 @@ nonisolated final class LiveNudgeEngine: @unchecked Sendable {
         }
     }
 
+    /// Called when the problem a nudge pointed at has been fixed (hide the banner).
+    func setClearHandler(_ newHandler: (@Sendable (LiveNudge) -> Void)?) {
+        queue.async { self.clearHandler = newHandler }
+    }
+
     /// Call whenever the partner joins/leaves, or the turn changes.
     func setContext(active: Bool, isMyFloor: Bool, checkLongAnswer: Bool) {
         queue.async {
-            if self.isMyFloor != isMyFloor {
+            let floorChanged = self.isMyFloor != isMyFloor
+            let becameActive = active && !self.active
+            if floorChanged {
                 self.speakingSince = nil
                 self.gazeWindow.removeAll()
+                if let shown = self.shownNudge { self.resolve(shown) }
+            }
+            if floorChanged || becameActive {
+                self.graceUntil = self.now() + Tuning.startupGrace
+                self.gazeWindow.removeAll()
+                self.postureWindow.removeAll()
             }
             self.active = active
             self.isMyFloor = isMyFloor
             self.checkLongAnswer = checkLongAnswer
             self.log("context active=\(active) myFloor=\(isMyFloor) longAnswerCheck=\(checkLongAnswer)")
+
+            if let delay = Tuning.forceEyeContactAfter, active, isMyFloor, !self.demoForced {
+                self.demoForced = true
+                self.queue.asyncAfter(deadline: .now() + delay) {
+                    guard self.active, self.isMyFloor else { return }
+                    self.log("demo: forcing eye contact nudge")
+                    self.fire(.eyeContact)
+                }
+            }
         }
     }
 
@@ -146,6 +189,11 @@ nonisolated final class LiveNudgeEngine: @unchecked Sendable {
             self.speakingSince = nil
             self.lastFiredAt.removeAll()
             self.lastAnyFiredAt = -1000
+            self.demoForced = false
+            self.clearHandler = nil
+            self.shownNudge = nil
+            self.gazeGoodStreak = 0
+            self.postureGoodStreak = 0
         }
     }
 
@@ -208,6 +256,7 @@ nonisolated final class LiveNudgeEngine: @unchecked Sendable {
                 if self.speakingSince == nil { self.speakingSince = t }
             } else if self.speakingSince != nil, t - self.lastVoiceAt > Tuning.pauseSeconds {
                 self.speakingSince = nil
+                self.resolve(.wrapUp)
             }
             if let start = self.speakingSince, t - start > Tuning.longAnswerSeconds {
                 self.speakingSince = t   // restart the streak so it can fire again later
@@ -265,18 +314,26 @@ nonisolated final class LiveNudgeEngine: @unchecked Sendable {
             return
         }
 
+        // Settling-in period: keep learning the baseline, but don't judge or nudge yet.
+        let pastGrace = now() >= graceUntil
+
         // 1. Eye contact (only while it's my turn to speak)
-        if isMyFloor {
+        if isMyFloor, pastGrace {
             let bad = abs(yaw) > Tuning.maxYaw || abs(pitch) > Tuning.maxPitch
+            gazeGoodStreak = bad ? 0 : gazeGoodStreak + 1
+            if gazeGoodStreak >= Tuning.goodToClear { resolve(.eyeContact) }
             Self.push(bad, into: &gazeWindow)
             if Self.isBad(gazeWindow), fire(.eyeContact) { gazeWindow.removeAll() }
         }
 
         // 2. Posture
         if let base = faceBaseline {
+            guard pastGrace else { return }
             let bad = abs(roll) > Tuning.maxHeadRoll
                 || height > base.height * Tuning.maxFaceGrowth
                 || centerY < base.centerY - Tuning.maxFaceDrop
+            postureGoodStreak = bad ? 0 : postureGoodStreak + 1
+            if postureGoodStreak >= Tuning.goodToClear { resolve(.posture) }
             Self.push(bad, into: &postureWindow)
             if Self.isBad(postureWindow), fire(.posture) { postureWindow.removeAll() }
         } else if abs(roll) < Tuning.maxHeadRoll, abs(yaw) < Tuning.maxYaw {
@@ -316,8 +373,17 @@ nonisolated final class LiveNudgeEngine: @unchecked Sendable {
         lastAnyFiredAt = t
         lastFiredAt[nudge] = t
         log("FIRING \(nudge.rawValue) (handler \(handler == nil ? "is NIL" : "present"))")
+        shownNudge = nudge
         handler?(nudge)
         return true
+    }
+
+    /// The person fixed it: tell the UI to hide the banner right away.
+    private func resolve(_ nudge: LiveNudge) {
+        guard shownNudge == nudge else { return }
+        shownNudge = nil
+        log("resolved \(nudge.rawValue) - hiding banner")
+        clearHandler?(nudge)
     }
 }
 
@@ -326,17 +392,23 @@ nonisolated final class LiveNudgeEngine: @unchecked Sendable {
 struct NudgeBanner: View {
     let nudge: LiveNudge
 
+    // Amber + dark text: stands out against the purple/lavender/green panels.
+    private let amber = Color(red: 255 / 255, green: 196 / 255, blue: 46 / 255)
+    private let ink = Color(red: 36 / 255, green: 36 / 255, blue: 36 / 255)
+
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: nudge.icon).font(.title3.weight(.bold))
-            Text(nudge.message).font(.headline)
+            Image(systemName: nudge.icon)
+                .font(.title2.weight(.bold))
+            Text(nudge.message)
+                .font(.headline.weight(.bold))
         }
-        .foregroundStyle(.white)
-        .padding(.horizontal, 18)
-        .padding(.vertical, 12)
-        .background(Color(red: 80 / 255, green: 78 / 255, blue: 118 / 255), in: Capsule())
-        .overlay(Capsule().stroke(Color.white.opacity(0.9), lineWidth: 2))
-        .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
+        .foregroundStyle(ink)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 14)
+        .background(amber, in: Capsule())
+        .overlay(Capsule().stroke(ink, lineWidth: 2))
+        .shadow(color: .black.opacity(0.35), radius: 10, y: 5)
         .padding(.top, 12)
     }
-}
+}   
