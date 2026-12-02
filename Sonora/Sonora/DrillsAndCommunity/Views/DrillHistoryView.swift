@@ -261,7 +261,9 @@ extension Drill {
 
     /// The icon of this drill's type (e.g. a flag for a closing statement).
     var kindIcon: String {
-        mode.drillOptions.first { $0.rawValue == (drillKind ?? taskType?.rawValue) }?.icon
+        let kind = drillKind ?? taskType?.rawValue
+        return mode.drillOptions.first { $0.rawValue == kind }?.icon
+            ?? kind.flatMap(FocusDrillType.init(rawValue:))?.icon
             ?? "figure.mind.and.body"
     }
 }

@@ -21,6 +21,15 @@ enum SpeechType: String, Codable, CaseIterable {
         }
     }
 
+    /// The session mode scored with this type.
+    var sessionMode: Session.Mode {
+        switch self {
+        case .presentation: .speech
+        case .debate: .debate
+        case .interview: .interview
+        }
+    }
+
     /// The pace band (words per minute) that scores as "good". Debate is wider.
     var goodPace: ClosedRange<Double> {
         switch self {

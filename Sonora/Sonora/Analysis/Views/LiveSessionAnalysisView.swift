@@ -67,7 +67,8 @@ struct LiveSessionAnalysisView: View {
                 statusView(title: "Analysis unavailable", subtitle: message, showsProgress: false)
             case .debateReady(let report, let urls):
                 DebateReviewView(report: report, currentUserID: userID,
-                                 videoURLs: urls, sessionID: session.id, onFinish: onFinish)
+                                 videoURLs: urls, sessionID: session.id, session: session,
+                                 onFinish: onFinish)
             case .ready(let url):
                 SessionReviewView(
                     videoURL: url,
@@ -80,7 +81,8 @@ struct LiveSessionAnalysisView: View {
                     // (participants.first) and only for non-debate modes; everyone else
                     // analyzes their own clip without waiting.
                     expectsBackgroundReport: session.mode != .debate && session.participants.first == userID,
-                    progress: progress
+                    progress: progress,
+                    session: session
                 )
                 // SessionFeedbackView hides the nav bar, so add an explicit way out.
                 .overlay(alignment: .topTrailing) { closeButton }
@@ -234,7 +236,8 @@ struct LiveSessionAnalysisView: View {
 
     /// Polls the session document until the recording's storage path is available,
     /// since the upload runs in the background after the session ends.
-    private func awaitVideoPath(timeout: TimeInterval = 90) async throws -> String {
+    /// Three minutes: a 7-minute session with video can take a while to upload on slow Wi-Fi.
+    private func awaitVideoPath(timeout: TimeInterval = 180) async throws -> String {
         let ref = Firestore.firestore().collection("Sessions").document(session.id)
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
