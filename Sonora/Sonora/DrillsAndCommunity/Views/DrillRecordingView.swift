@@ -342,7 +342,13 @@ final class DrillRecordingModel {
     /// Where the current recording was uploaded, so retrying a failed save doesn't
     /// upload it again.
     private var uploadedPath: String?
+    /// The drill document ID for the current recording, so retrying a failed save
+    /// overwrites the first attempt instead of adding a second drill.
+    private var drillID = UUID().uuidString
     private var autoStop: Task<Void, Never>?
+
+    /// Added to the feedback when the response was transcribed offline.
+    static let offlineNote = "Scored offline with on-device transcription, so filler words like \"um\" may be undercounted."
 
     init(responseMode: DrillResponseMode) {
         self.responseMode = responseMode
@@ -359,6 +365,9 @@ final class DrillRecordingModel {
 
     func prepare() async {
         guard phase == .preparing else { return }
+        // Fetch the on-device speech model now, while online, so analysis can fall back
+        // to it if Deepgram can't be reached later. No-op once it's installed.
+        Task.detached(priority: .utility) { try? await OnDeviceTranscriber().prepare() }
         if let camera {
             do {
                 try await camera.prepare()
@@ -413,6 +422,7 @@ final class DrillRecordingModel {
         }
         recording = (url, seconds)
         uploadedPath = nil
+        drillID = UUID().uuidString
         phase = .recorded(url, seconds: seconds)
     }
 
@@ -439,8 +449,10 @@ final class DrillRecordingModel {
 
         let result: SessionAnalyzer.Result
         do {
+            // Falls back to on-device transcription if Deepgram can't be reached.
             result = try await SessionAnalyzer().analyze(videoURL: recording.url,
-                                                         speechType: request.mode.speechType)
+                                                         speechType: request.mode.speechType,
+                                                         onDeviceFallback: true)
         } catch {
             canRetryAnalysis = true
             phase = .failed("Couldn't analyze your response: \(error.localizedDescription)")
@@ -469,6 +481,13 @@ final class DrillRecordingModel {
 
         phase = .analyzing("Saving your drill…")
         let scores = result.report.scores
+        // Offline result: say so in the written feedback, since fillers may be missed.
+        // (An empty summary falls back to the coach note, so keep that in front of the note.)
+        var summary = result.report.summary
+        if result.transcribedOnDevice {
+            let base = summary.isEmpty ? request.coachNote : summary
+            summary = base.isEmpty ? Self.offlineNote : "\(base)\n\n\(Self.offlineNote)"
+        }
         let target = request.focus.map { (name: $0.skill, score: $0.sessionScore) }
             ?? request.sourceSession?.sessionSkillScore?.weakest
         let skillScore = target.flatMap { Self.score(named: $0.name, in: scores) } ?? result.overall
@@ -485,13 +504,14 @@ final class DrillRecordingModel {
                 focusSkill: request.focus.map { Skill(id: $0.skill.lowercased(), score: $0.sessionScore, summary: "") },
                 duration: recording.seconds,
                 transcript: words.map(\.text).joined(separator: " "),
-                summary: result.report.summary,
-                results: Self.resultsText(scores, overall: result.overall, summary: result.report.summary),
+                summary: summary,
+                results: Self.resultsText(scores, overall: result.overall, summary: summary),
                 skillScore: skillScore,
                 scores: scores,
                 improvement: improvement,
                 recordingPath: uploadedPath,
-                recordingIsVideo: camera != nil
+                recordingIsVideo: camera != nil,
+                id: drillID
             )
             try? FileManager.default.removeItem(at: recording.url)
             self.recording = nil

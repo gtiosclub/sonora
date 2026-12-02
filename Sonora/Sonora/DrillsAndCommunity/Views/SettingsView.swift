@@ -110,6 +110,8 @@ struct SettingsView: View {
                 EditProfileView(viewModel: makeEditViewModel())
             case .changePassword:
                 ChangePasswordView()
+            case .connectedApps:
+                ConnectedAppsView()
             default:
                 ComingSoonView(title: route.title)
             }

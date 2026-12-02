@@ -71,6 +71,25 @@ enum AchievementService {
         }
     }
 
+    /// Takes back session badges the user no longer qualifies for, e.g. after deleting
+    /// a session dropped them below a badge's target. Returns the badges removed.
+    /// Only session badges: drill, streak and weekly-win badges don't depend on sessions.
+    @discardableResult
+    static func revokeUnmetSessionBadges(userId: String, totals: Totals? = nil) async throws -> [AchievementDefinition] {
+        let current: Totals
+        if let totals { current = totals } else { current = try await self.totals(userId: userId) }
+        let have = Set(try await earnedRef(userId).getDocuments().documents.map(\.documentID))
+
+        let unmet = AchievementCatalog.all.filter {
+            $0.category == .sessions && have.contains($0.id) && current.sessions < $0.target
+        }
+        guard !unmet.isEmpty else { return [] }
+        let batch = Firestore.firestore().batch()
+        unmet.forEach { batch.deleteDocument(earnedRef(userId).document($0.id)) }
+        try await batch.commit()
+        return unmet
+    }
+
     private static func total(for category: AchievementDefinition.Category, in totals: Totals) -> Int {
         switch category {
         case .sessions:   totals.sessions

@@ -20,6 +20,12 @@ enum SessionTitles {
         cache[sessionID]
     }
 
+    /// Drops a deleted session's title.
+    static func forget(sessionID: String) {
+        guard cache.removeValue(forKey: sessionID) != nil else { return }
+        save()
+    }
+
     /// Titles every session that has no prompt, no cached title yet, and a summary to
     /// work from. Returns true if any new title was added (so the caller can refresh).
     @discardableResult

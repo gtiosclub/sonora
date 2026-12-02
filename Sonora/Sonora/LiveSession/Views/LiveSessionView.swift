@@ -54,7 +54,7 @@ struct LiveSessionView: View {
     /// A session shorter than this has essentially nothing to analyze, so it's discarded
     /// (not saved, uploaded, or scored) rather than completed. Measured as elapsed time
     /// since `startTime`, matching the `durationSeconds` that `completeSession` records.
-    private static let minimumSaveSeconds: TimeInterval = 5
+    private static let minimumSaveSeconds: TimeInterval = 15
 
     private var channelName: String {
         "sonora-\(session.id)"

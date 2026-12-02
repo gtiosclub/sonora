@@ -78,10 +78,13 @@ enum UserProgressService {
             let counted = snap.get("countedFor") as? [String] ?? []
             guard !counted.contains(userId) else { return nil } // already counted
 
-            txn.updateData(
-                ["countedFor": FieldValue.arrayUnion([userId])],
-                forDocument: sessionRef
-            )
+            // Remember what was awarded (and in which leaderboard week), so deleting
+            // the session later can take back exactly this much (SessionDeletionService).
+            txn.updateData([
+                "countedFor": FieldValue.arrayUnion([userId]),
+                "xpAwarded.\(userId)": max(0, xp),
+                "xpWeek.\(userId)": week
+            ], forDocument: sessionRef)
             txn.setData([
                 "id": userId,
                 "completedSessions": FieldValue.increment(Int64(1)),

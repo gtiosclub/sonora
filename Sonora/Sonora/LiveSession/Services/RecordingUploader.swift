@@ -29,6 +29,29 @@ enum RecordingUploader {
         }
     }
 
+    /// Removes recordings saved by `upload` (paths like "{sessionID}/{uid}.mp4"), and any
+    /// local copies `download` kept. Best-effort: the bucket's policy may not allow
+    /// deletes with the publishable key, in which case the files simply stay.
+    static func delete(paths: [String]) async {
+        for path in paths {
+            let local = FileManager.default.temporaryDirectory
+                .appendingPathComponent("recording-" + path.replacingOccurrences(of: "/", with: "-"))
+            try? FileManager.default.removeItem(at: local)
+        }
+        guard !paths.isEmpty,
+              let body = try? JSONSerialization.data(withJSONObject: ["prefixes": paths]) else { return }
+        var request = URLRequest(url: URL(string: "\(baseURL)/storage/v1/object/\(bucket)")!)
+        request.httpMethod = "DELETE"
+        request.setValue(key, forHTTPHeaderField: "apikey")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body
+        request.timeoutInterval = 30
+        if let (_, response) = try? await URLSession.shared.data(for: request),
+           let status = (response as? HTTPURLResponse)?.statusCode, !(200..<300).contains(status) {
+            print("Recording delete returned \(status) for \(paths)")
+        }
+    }
+
     /// Downloads a recording saved by `upload` (a path like "{sessionID}/{uid}.mp4") to a
     /// local file, for analysis and playback. Reuses an earlier download of the same path.
     /// Tries the public URL first, then the keyed endpoint for a private bucket.
