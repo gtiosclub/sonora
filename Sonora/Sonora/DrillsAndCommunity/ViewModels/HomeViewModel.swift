@@ -16,6 +16,10 @@ final class HomeViewModel {
     private(set) var latestScores: SessionSkillScore?
     /// Completed sessions, counted from the same list Past sessions shows.
     private(set) var completedSessionCount: Int = 0
+    /// Completed drills from UserProgress.
+    private(set) var completedDrillCount: Int = 0
+    /// The 3 most recent completed sessions (nil until loaded).
+    private(set) var recentSessions: [Session]?
 
     func load(userId: String) async {
         // Home is rebuilt (new view model) each time the tab is selected. Show the
@@ -33,6 +37,8 @@ final class HomeViewModel {
         if let fetchedScores { self.latestScores = fetchedScores.last }   // oldest first
         // Count from the live session list; fall back to the stored count if the fetch failed (e.g. offline).
         self.completedSessionCount = fetchedSessions?.count ?? fetchedProgress?.completedSessions ?? 0
+        self.completedDrillCount = fetchedProgress?.completedDrills ?? 0
+        self.recentSessions = fetchedSessions.map { Array($0.prefix(3)) } ?? []
 
         saveToCache(userId: userId)
     }
@@ -44,6 +50,8 @@ final class HomeViewModel {
         var progress: UserProgress?
         var latestScores: SessionSkillScore?
         var completedSessionCount: Int
+        var completedDrillCount: Int
+        var recentSessions: [Session]?
     }
     private static var cache: [String: Snapshot] = [:]
 
@@ -52,11 +60,15 @@ final class HomeViewModel {
         progress = snap.progress
         latestScores = snap.latestScores
         completedSessionCount = snap.completedSessionCount
+        completedDrillCount = snap.completedDrillCount
+        recentSessions = snap.recentSessions
     }
 
     private func saveToCache(userId: String) {
         Self.cache[userId] = Snapshot(progress: progress, latestScores: latestScores,
-                                      completedSessionCount: completedSessionCount)
+                                      completedSessionCount: completedSessionCount,
+                                      completedDrillCount: completedDrillCount,
+                                      recentSessions: recentSessions)
     }
 
     /// The latest session's scored skills (unscored Content left out).

@@ -6,30 +6,23 @@
 import Foundation
 
 /// Coordinates the full analysis for one recording: runs the speech and video
-/// pipelines, then applies the rubric. The presentation layer calls this instead
-/// of wiring the pipelines and scorer together itself.
+/// pipelines, then applies the rubric.
 struct SessionAnalyzer {
 
     struct Result {
         let transcript: Transcript
         let report: AnalysisReport   // scores + metrics + findings + summary
         let overall: Int
-        /// Length of the analyzed clip (the video's duration), so the UI shows the real
-        /// session length instead of guessing from the last transcribed word. Defaults
-        /// to 0 for callers that rebuild a Result without the media (stored/offline).
+        /// Analyzed clip length. Defaults to 0 for stored/offline rebuilds.
         var duration: TimeInterval = 0
     }
 
-    /// Coarse milestones reported via `onProgress`, so a loading bar can advance on
-    /// real signals. The speech + video pipelines run concurrently, so they're folded
-    /// into one `analyzing` stage rather than reported separately (their steps would
-    /// interleave and can't form a monotonic bar). `scoring` (the on-device Content
-    /// model) and `finishing` (the coaching summary) are the serial LLM tails.
+    /// Coarse progress-bar milestones. Speech + video run concurrently, so they fold
+    /// into one `analyzing` stage; `scoring` and `finishing` are the serial LLM tails.
     enum Stage { case analyzing, scoring, finishing }
 
-    /// Runs the speech pipeline (required) and video pipeline (best-effort), then
-    /// scores the result, folds in the on-device Content score, and adds a coaching
-    /// summary when available. Throws if transcription fails.
+    /// Runs the speech pipeline (required) and video pipeline (best-effort), scores
+    /// the result, folds in the on-device Content score, and adds a coaching summary.
     func analyze(
         videoURL: URL,
         speechType: SpeechType,
@@ -47,9 +40,8 @@ struct SessionAnalyzer {
     }
 
     /// Cache-aware variant: reuses the session's stored transcript when one exists,
-    /// skipping audio extraction + Deepgram. On a cache miss it transcribes live and
-    /// saves the transcript for next time. The video pipeline still runs either way.
-    /// Throws only if a fresh transcription is needed and fails.
+    /// skipping audio extraction + Deepgram. On a miss it transcribes live and caches
+    /// the result. The video and volume passes run either way.
     func analyze(
         videoURL: URL,
         speechType: SpeechType,
@@ -64,16 +56,15 @@ struct SessionAnalyzer {
 
         onProgress(.analyzing)
         async let visualsTask = VideoPipeline().run(videoURL: videoURL)
+        async let volumeTask = Self.volumeSamples(videoURL: videoURL)
 
         let transcript: Transcript
-        var volumeSamples: [VolumeSample] = []
         if let cached = try? await transcriptStore.load(sessionID: sessionID, userID: userID) {
             transcript = cached
             lap("transcript (cache hit)")
         } else {
             let speech = try await SpeechPipeline().run(videoURL: videoURL)
             transcript = speech.transcript
-            volumeSamples = speech.volumeSamples
             lap("transcript (live Deepgram)")
             // Best-effort cache; a write failure shouldn't fail the analysis.
             try? await transcriptStore.save(transcript, sessionID: sessionID, userID: userID)
@@ -81,16 +72,16 @@ struct SessionAnalyzer {
 
         let video = try? await visualsTask
         lap("video pipeline done (\(video?.frameCount ?? -1) frames)")
+        let volume = await volumeTask ?? []
         let result = await scoreWithContent(transcript: transcript, video: video,
-                                            volumeSamples: volumeSamples,
+                                            volumeSamples: volume,
                                             speechType: speechType, onProgress: onProgress)
         lap("scoring + LLM done (total)")
         return result
     }
 
-    /// Deterministic scoring, the async on-device Content score folded in (recomputing
-    /// the overall to include it), then a coaching summary built from the final report.
-    /// Content and summary stay empty when the on-device model is unavailable.
+    /// Deterministic scoring, the async on-device Content score folded in, then a
+    /// coaching summary. Content and summary stay empty when the model is unavailable.
     private func scoreWithContent(
         transcript: Transcript,
         video: VideoPipeline.Result?,
@@ -137,12 +128,13 @@ struct SessionAnalyzer {
         volumeSamples: [VolumeSample] = [],
         speechType: SpeechType
     ) -> Result {
-        let scoring = SessionScorer().score(transcript: transcript, video: video, speechType: speechType)
+        let scoring = SessionScorer().score(transcript: transcript, video: video,
+                                            volume: volumeSamples, speechType: speechType)
 
         var metrics = scoring.metrics
         var findings = scoring.findings
-        // Volume findings: only quiet-while-speaking stretches (so natural pauses aren't
-        // flagged). Skipped when there are no samples (cache hit / offline fixture path).
+        // Flag only quiet-while-speaking stretches, so natural pauses aren't flagged.
+        // Skipped when there are no samples (cache hit / offline fixture).
         if !volumeSamples.isEmpty {
             let volume = VolumeReportBuilder.speechOverlappingReport(
                 samples: volumeSamples, words: transcript.words)
@@ -158,5 +150,17 @@ struct SessionAnalyzer {
         )
         let duration = video?.duration ?? (transcript.words.last?.end ?? 0)
         return Result(transcript: transcript, report: report, overall: scoring.overall, duration: duration)
+    }
+
+    /// Loudness readings for the clip's audio, feeding the Engaging score's volume
+    /// variety. Best-effort: returns nil if the audio can't be extracted or read.
+    /// Extracts its own audio so it also works on cache hits (no SpeechPipeline pass).
+    private static func volumeSamples(videoURL: URL) async -> [VolumeSample]? {
+        guard let audioURL = try? await AudioExtractor.extractAudio(from: videoURL) else { return nil }
+        defer { try? FileManager.default.removeItem(at: audioURL) }
+        // Decoding the whole clip is blocking work, so keep it off the main actor.
+        return try? await Task.detached(priority: .userInitiated) {
+            try VolumeAnalyzer().analyze(audioURL: audioURL)
+        }.value
     }
 }

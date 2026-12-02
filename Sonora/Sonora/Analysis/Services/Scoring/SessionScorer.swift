@@ -11,7 +11,8 @@ import Foundation
 /// Implemented today (deterministic, no LLM):
 ///   - Clarity:    filler rate, pace, mumbling, rushed stretches        (transcript)
 ///   - Confidence: eye contact (if video given), hedging                (video + transcript)
-///   - Engaging:   pace variety, vocabulary variety (MATTR), repetition (transcript)
+///   - Engaging:   pace variety, vocabulary variety (MATTR), repetition (transcript),
+///                 volume variety (if audio given)
 ///
 /// Not yet scored (needs work the codebase doesn't have):
 ///   - Engaging › gesture use (needs a waist reference joint) and audience hooks (LLM)
@@ -46,6 +47,7 @@ struct SessionScorer {
     func score(
         transcript: Transcript,
         video: VideoPipeline.Result? = nil,
+        volume: [VolumeSample]? = nil,
         speechType: SpeechType = .presentation
     ) -> Result {
         let words = transcript.words
@@ -172,7 +174,18 @@ struct SessionScorer {
                     kind: .repetition, term: $0.phrase)
         }
 
-        let engaging = Self.average([varietyBand, mattrBand, repeatBand].map(\.score))
+        var engagingBands = [varietyBand, mattrBand, repeatBand]
+
+        // Volume variety: how much loudness moves while speaking (dB SD over 1 s stretches,
+        // only inside spoken words). Skipped when there's no audio or under ~10 s of speech.
+        if let volume,
+           let loudnessVariation = VolumeReportBuilder.speakingLoudnessVariation(samples: volume, words: words) {
+            let volumeBand: Band = loudnessVariation >= 4.5 ? .good : (loudnessVariation >= 3 ? .ok : .needsWork)
+            engagingBands.append(volumeBand)
+            metrics.append(Metric(name: "Volume variety (dB SD)", value: loudnessVariation))
+        }
+
+        let engaging = Self.average(engagingBands.map(\.score))
 
         // MARK: Assemble
 
