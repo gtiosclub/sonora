@@ -44,18 +44,15 @@ struct WaitingView: View {
 
     var body: some View {
         AppLayout(
-            backgroundColor: Color(
-                red: 253.0 / 255,
-                green: 248.0 / 255,
-                blue: 226.0 / 255
-            )
+            backgroundColor: HomeColor.background
         ) {
             VStack(spacing: 20) {
                 Text("Searching...")
                     .font(.system(size: 32, weight: .bold))
-                    .foregroundColor(
-                        Color(red: 36.0 / 255, green: 36.0 / 255, blue: 36.0 / 255)
-                    )
+//                    .foregroundColor(
+//                        Color(red: 36.0 / 255, green: 36.0 / 255, blue: 36.0 / 255)
+//                    )
+                    .foregroundStyle(HomeColor.text)
                     .frame(maxWidth: .infinity)
                     .padding(.top, 35)
 
@@ -68,9 +65,10 @@ struct WaitingView: View {
 
                 Text("Estimated wait time: 2 mins")
                     .font(.system(size: 16))
-                    .foregroundColor(
-                        Color(red: 36.0 / 255, green: 36.0 / 255, blue: 36.0 / 255)
-                    )
+//                    .foregroundColor(
+//                        Color(red: 36.0 / 255, green: 36.0 / 255, blue: 36.0 / 255)
+//                    )
+                    .foregroundStyle(HomeColor.text)
                     .frame(maxWidth: .infinity)
                     .padding(.top, 5)
 
@@ -83,21 +81,24 @@ struct WaitingView: View {
                 HStack(alignment: .center, spacing: 20) {
                     Image(systemName: "lightbulb")
                         .font(.system(size: 36))
-                        .foregroundColor(
-                            Color(red: 36.0 / 255, green: 36.0 / 255, blue: 36.0 / 255)
-                        )
+//                        .foregroundColor(
+//                            Color(red: 36.0 / 255, green: 36.0 / 255, blue: 36.0 / 255)
+//                        )
+                        .foregroundStyle(HomeColor.text)
 
                     Text("Tip: \(tip)")
                         .font(.system(size: 20))
-                        .foregroundColor(
-                            Color(red: 36.0 / 255, green: 36.0 / 255, blue: 36.0 / 255)
-                        )
+//                        .foregroundColor(
+//                            Color(red: 36.0 / 255, green: 36.0 / 255, blue: 36.0 / 255)
+//                        )
+                        .foregroundStyle(HomeColor.text)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.horizontal, 24)
                 .padding(.vertical, 26)
                 .frame(maxWidth: .infinity)
-                .glassCard(cornerRadius: 28, tint: Color(red: 196.0 / 255, green: 195.0 / 255, blue: 227.0 / 255))
+                .glassCard(cornerRadius: 28, tint: HomeColor.lavender)
+//                .glassCard(cornerRadius: 28, tint: Color(red: 196.0 / 255, green: 195.0 / 255, blue: 227.0 / 255))
 
                 Spacer()
 
