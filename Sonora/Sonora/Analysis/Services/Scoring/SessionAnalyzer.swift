@@ -14,6 +14,10 @@ struct SessionAnalyzer {
         let transcript: Transcript
         let report: AnalysisReport   // scores + metrics + findings + summary
         let overall: Int
+        /// Length of the analyzed clip (the video's duration), so the UI shows the real
+        /// session length instead of guessing from the last transcribed word. Defaults
+        /// to 0 for callers that rebuild a Result without the media (stored/offline).
+        var duration: TimeInterval = 0
     }
 
     /// Coarse milestones reported via `onProgress`, so a loading bar can advance on
@@ -35,9 +39,11 @@ struct SessionAnalyzer {
         async let speechTask = SpeechPipeline().run(videoURL: videoURL)
         async let visualsTask = VideoPipeline().run(videoURL: videoURL)
 
-        let transcript = try await speechTask.transcript
+        let speech = try await speechTask
         let video = try? await visualsTask
-        return await scoreWithContent(transcript: transcript, video: video, speechType: speechType, onProgress: onProgress)
+        return await scoreWithContent(transcript: speech.transcript, video: video,
+                                      volumeSamples: speech.volumeSamples,
+                                      speechType: speechType, onProgress: onProgress)
     }
 
     /// Cache-aware variant: reuses the session's stored transcript when one exists,
@@ -60,11 +66,14 @@ struct SessionAnalyzer {
         async let visualsTask = VideoPipeline().run(videoURL: videoURL)
 
         let transcript: Transcript
+        var volumeSamples: [VolumeSample] = []
         if let cached = try? await transcriptStore.load(sessionID: sessionID, userID: userID) {
             transcript = cached
             lap("transcript (cache hit)")
         } else {
-            transcript = try await SpeechPipeline().run(videoURL: videoURL).transcript
+            let speech = try await SpeechPipeline().run(videoURL: videoURL)
+            transcript = speech.transcript
+            volumeSamples = speech.volumeSamples
             lap("transcript (live Deepgram)")
             // Best-effort cache; a write failure shouldn't fail the analysis.
             try? await transcriptStore.save(transcript, sessionID: sessionID, userID: userID)
@@ -72,7 +81,9 @@ struct SessionAnalyzer {
 
         let video = try? await visualsTask
         lap("video pipeline done (\(video?.frameCount ?? -1) frames)")
-        let result = await scoreWithContent(transcript: transcript, video: video, speechType: speechType, onProgress: onProgress)
+        let result = await scoreWithContent(transcript: transcript, video: video,
+                                            volumeSamples: volumeSamples,
+                                            speechType: speechType, onProgress: onProgress)
         lap("scoring + LLM done (total)")
         return result
     }
@@ -83,10 +94,12 @@ struct SessionAnalyzer {
     private func scoreWithContent(
         transcript: Transcript,
         video: VideoPipeline.Result?,
+        volumeSamples: [VolumeSample] = [],
         speechType: SpeechType,
         onProgress: @MainActor (Stage) -> Void = { _ in }
     ) async -> Result {
-        let base = score(transcript: transcript, video: video, speechType: speechType)
+        let base = score(transcript: transcript, video: video,
+                         volumeSamples: volumeSamples, speechType: speechType)
 
         onProgress(.scoring)
         let scores: SessionScores
@@ -114,22 +127,36 @@ struct SessionAnalyzer {
         onProgress(.finishing)
         report.summary = await SummaryGenerator().generate(from: report, overall: overall) ?? ""
 
-        return Result(transcript: base.transcript, report: report, overall: overall)
+        return Result(transcript: base.transcript, report: report, overall: overall, duration: base.duration)
     }
 
     /// Scores an already-decoded transcript (e.g. the offline fixture path).
     func score(
         transcript: Transcript,
         video: VideoPipeline.Result? = nil,
+        volumeSamples: [VolumeSample] = [],
         speechType: SpeechType
     ) -> Result {
         let scoring = SessionScorer().score(transcript: transcript, video: video, speechType: speechType)
+
+        var metrics = scoring.metrics
+        var findings = scoring.findings
+        // Volume findings: only quiet-while-speaking stretches (so natural pauses aren't
+        // flagged). Skipped when there are no samples (cache hit / offline fixture path).
+        if !volumeSamples.isEmpty {
+            let volume = VolumeReportBuilder.speechOverlappingReport(
+                samples: volumeSamples, words: transcript.words)
+            metrics += volume.metrics
+            findings = (findings + volume.findings).sorted { $0.start < $1.start }
+        }
+
         let report = AnalysisReport(
             scores: scoring.scores,
             summary: "",
-            metrics: scoring.metrics,
-            findings: scoring.findings
+            metrics: metrics,
+            findings: findings
         )
-        return Result(transcript: transcript, report: report, overall: scoring.overall)
+        let duration = video?.duration ?? (transcript.words.last?.end ?? 0)
+        return Result(transcript: transcript, report: report, overall: scoring.overall, duration: duration)
     }
 }

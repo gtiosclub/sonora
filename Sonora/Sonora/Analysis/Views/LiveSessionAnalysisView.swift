@@ -163,7 +163,19 @@ struct LiveSessionAnalysisView: View {
         let ref = Firestore.firestore().collection("Sessions").document(session.id)
         guard let snapshot = try? await ref.getDocument(),
               let fresh = try? decodeSession(snapshot) else { return nil }
-        return SessionStructure.speakingWindow(for: userID, in: fresh)
+        let window = SessionStructure.speakingWindow(for: userID, in: fresh)
+        if window == nil {
+            // Per-user session but no window → analysis falls back to the WHOLE clip, which
+            // pulls the partner's turn into this user's feedback. Log which timing field was
+            // missing so we can tell why the trim didn't apply on a real session.
+            print("""
+            [per-turn] whole-clip fallback (foreground) user=\(userID) \
+            recordingStart=\(fresh.recordingStarts?[userID].map(String.init(describing:)) ?? "nil") \
+            turnStartedAt=\(fresh.turnStartedAt.map(String.init(describing:)) ?? "nil") \
+            turnIndex=\(fresh.turnIndex.map(String.init) ?? "nil")
+            """)
+        }
+        return window
     }
 
     /// Debate flow: reuse the stored two-sided report if present; otherwise wait for
