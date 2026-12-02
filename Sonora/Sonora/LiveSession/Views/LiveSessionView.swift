@@ -168,6 +168,7 @@ struct LiveSessionView: View {
                 record: session.participants.first == auth.userID
             )
             agoraManager.nudgeEngine.setHandler { n in Task { @MainActor in show(n) } }
+            agoraManager.nudgeEngine.setClearHandler { n in Task { @MainActor in clear(n) } }
             updateNudgeContext()
             
             if sessionListener == nil {
@@ -255,6 +256,10 @@ struct LiveSessionView: View {
         }
     }
 
+    private func clear(_ n: LiveNudge) {
+        print("🧭 Nudge: view clearing \(n.rawValue)")
+        if nudge == n { withAnimation { nudge = nil } }
+    }
     /// The person with the floor taps "I'm done".
     private func handleSwitch() {
         let index = turnIndex

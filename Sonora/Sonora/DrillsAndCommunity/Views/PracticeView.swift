@@ -90,6 +90,24 @@ struct PracticeView: View {
     /// The single recommended drill shown at the top.
     private var todaysDrill: Item? { recommended.first }
 
+    // MARK: Demo mode
+    // DEMO: Today's drill is always the most recent interview, drilled on confidence,
+    // titled `demoTitle`. Set to false to go back to the normal picks.
+    private static let demoTodaysDrill = true
+    private static let demoSkill: DrillSkill = .confidence
+    private static let demoTitle = "Interview Introduction Practice"
+
+    /// True for the Today's drill card's session while demo mode is on.
+    private func isDemoPick(_ item: Item) -> Bool {
+        guard Self.demoTodaysDrill, case .session(let session) = item else { return false }
+        return session.id == todaysDrill.flatMap { if case .session(let s) = $0 { s.id } else { nil } }
+    }
+
+    /// The skill shown for a drill; `demoSkill` for the demo pick.
+    private func shownSkill(of item: Item) -> DrillSkill? {
+        isDemoPick(item) ? Self.demoSkill : item.skill
+    }
+
     var body: some View {
         let _ = titlesVersion
         ScrollView {
@@ -257,7 +275,8 @@ struct PracticeView: View {
     // MARK: Drills
 
     private func title(of item: Item) -> String {
-        switch item {
+        if isDemoPick(item) { return Self.demoTitle }
+        return switch item {
         case .session(let session): session.displayPrompt
         case .solo(let starter): starter.drill.title
         }
@@ -288,7 +307,7 @@ struct PracticeView: View {
     private func reason(for item: Item) -> String {
         switch item {
         case .session(let session):
-            guard let skill = item.skill else { return "Written from your last \(session.mode.title.lowercased())" }
+            guard let skill = shownSkill(of: item) else { return "Written from your last \(session.mode.title.lowercased())" }
             return "Your \(skill.rawValue.lowercased()) was lowest in this \(session.mode.title.lowercased())"
         case .solo:
             if let skill = item.skill, skill == weakestSkill {
@@ -301,7 +320,7 @@ struct PracticeView: View {
     /// One full-width card: what the drill is, why, how long, and a Start button.
     private func todayCard(_ item: Item) -> some View {
         let isSession: Bool = { if case .session = item { return true }; return false }()
-        let detail = (["2 min", modeTitle(of: item)] + [item.skill?.rawValue].compactMap { $0 }).joined(separator: " · ")
+        let detail = (["2 min", modeTitle(of: item)] + [shownSkill(of: item)?.rawValue].compactMap { $0 }).joined(separator: " · ")
         return Button {
             Task { await open(item) }
         } label: {
@@ -422,7 +441,9 @@ struct PracticeView: View {
                 session: session,
                 responseMode: .audio,
                 drill: prompt.drill,
-                drillText: prompt.drillContext
+                drillText: prompt.drillContext,
+                topicOverride: isDemoPick(.session(session)) ? Self.demoTitle : nil,
+                weakSkillOverride: isDemoPick(.session(session)) ? Self.demoSkill.rawValue : nil
             )
         case nil:
             EmptyView()
@@ -439,7 +460,15 @@ struct PracticeView: View {
             // Same as the per-mode drill page: the generator picks the drill for this session.
             generatingID = item.id
             defer { generatingID = nil }
-            let prompt = await DrillGenerator.generate(for: session)
+            // Demo pick: rule out every drill that doesn't work on `demoSkill`.
+            let excluding: Set<String> = isDemoPick(item)
+                ? Set(session.mode.drillOptions.filter { DrillCatalog.skill(of: $0) != Self.demoSkill }.map(\.rawValue))
+                : []
+            let prompt = await DrillGenerator.generate(
+                for: session,
+                writer: isDemoPick(item) ? OpenAIDrillContextWriter(focusSkill: Self.demoSkill) : nil,
+                excluding: excluding
+            )
             destination = .generated(session, prompt)
             showDestination = true
         }
@@ -468,6 +497,11 @@ struct PracticeView: View {
 
         let pastDrills = (try? await DrillCompletionService.completedDrills(userId: userId)) ?? []
         recommended = pickRecommended(focus: Array(ranked.prefix(2)), pastDrills: pastDrills)
+        if Self.demoTodaysDrill, let latestInterview = sessions.first(where: { $0.mode == .interview }) {
+            recommended = [.session(latestInterview)]
+        }
+        // Demo: "Your Focus" sits on the demo skill too.
+        if Self.demoTodaysDrill { weakestSkill = Self.demoSkill }
 
         // Title untitled sessions with AI (cached), then refresh the rows.
         if await SessionTitles.generateMissing(for: sessions) { titlesVersion += 1 }
