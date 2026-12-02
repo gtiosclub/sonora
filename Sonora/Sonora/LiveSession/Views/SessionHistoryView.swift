@@ -21,6 +21,10 @@ struct SessionHistoryView: View {
             VStack(alignment: .leading, spacing: 16) {
                 DrillTopBar(title: "Past Sessions")
 
+                if state == .loaded, !sessions.isEmpty {
+                    HistoryCountPill(text: "⚡ \(sessions.count) sessions", tint: HomeColor.lavender)
+                }
+
                 switch state {
                 case .loading:
                     ProgressView()
@@ -28,33 +32,12 @@ struct SessionHistoryView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.top, 40)
                 case .failed:
-                    HStack(spacing: 14) {
-                        Tuxley(mood: .thinking)
-                            .frame(width: 52, height: 60)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Couldn't load your sessions.")
-                                .font(.subheadline)
-                                .foregroundStyle(HomeColor.inactive)
-                            Button("Try again") { Task { await load() } }
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(HomeColor.purple)
-                        }
-                    }
-                    .padding(16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .glassCard(cornerRadius: 16, tint: Color(hex: 0xFFF3D6))
+                    HistoryMessageCard(mood: .thinking,
+                                       message: "Couldn't load your sessions.",
+                                       onRetry: { Task { await load() } })
                 case .loaded where sessions.isEmpty:
-                    HStack(spacing: 14) {
-                        Tuxley(mood: .wave)
-                            .frame(width: 52, height: 60)
-                        Text("No sessions yet. Completed sessions will show up here.")
-                            .font(.subheadline)
-                            .foregroundStyle(HomeColor.inactive)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .glassCard(cornerRadius: 16, tint: Color(hex: 0xFFF3D6))
+                    HistoryMessageCard(mood: .wave,
+                                       message: "No sessions yet. Completed sessions will show up here.")
                 case .loaded:
                     VStack(spacing: 12) {
                         ForEach(sessions) { session in
@@ -90,39 +73,24 @@ struct SessionHistoryView: View {
         Button {
             selectedSession = session
         } label: {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 12) {
-                        Tuxley(mood: TuxleyMood(score: session.overallScore(for: auth.userID) ?? 70))
-                            .padding(5)
-                            .frame(width: 44, height: 44)
-                            .background(HomeColor.background, in: Circle())
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 6) {
-                                Text(session.mode.homeTitle)
-                                    .font(.system(size: 15, weight: .semibold))
-                                    .foregroundStyle(HomeColor.text)
-                                if let outcome = session.debateOutcome(for: auth.userID) {
-                                    DebateOutcomeBadge(outcome: outcome)
-                                }
-                            }
-                            Text(session.detailText(for: auth.userID))
-                                .font(.caption)
-                                .foregroundStyle(HomeColor.inactive)
-                        }
-
-                        Spacer(minLength: 8)
-
-                        VStack(alignment: .trailing, spacing: 2) {
-                            Text(session.historyDayText)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(HomeColor.purple)
-                            Text(session.historyFullDate)
-                                .font(.caption2)
-                                .foregroundStyle(HomeColor.inactive)
+            HistoryRowLayout {
+                Tuxley(mood: TuxleyMood(score: session.overallScore(for: auth.userID) ?? 70))
+                    .padding(5)
+                    .frame(width: 44, height: 44)
+                    .background(HomeColor.background, in: Circle())
+            } content: {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(session.mode.homeTitle)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(HomeColor.text)
+                        if let outcome = session.debateOutcome(for: auth.userID) {
+                            DebateOutcomeBadge(outcome: outcome)
                         }
                     }
+                    Text(session.detailText(for: auth.userID))
+                        .font(.caption)
+                        .foregroundStyle(HomeColor.inactive)
 
                     if let line = partnerLine(for: session) {
                         HStack(spacing: 5) {
@@ -133,17 +101,11 @@ struct SessionHistoryView: View {
                                 .font(.caption)
                                 .foregroundStyle(HomeColor.inactive)
                         }
-                        .padding(.leading, 56)
                     }
                 }
-
-                Image(systemName: "chevron.right")
-                    .font(.caption2.bold())
-                    .foregroundStyle(HomeColor.inactive)
+            } trailing: {
+                HistoryDateLabel(date: session.startTime ?? session.createdAt)
             }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .glassCard(cornerRadius: 18, interactive: true)
@@ -204,23 +166,5 @@ struct SessionHistoryView: View {
             }
         }
         return names
-    }
-}
-
-// MARK: - Date helpers
-
-private extension Session {
-    var historyDayText: String {
-        let date = startTime ?? createdAt
-        if Calendar.current.isDateInToday(date) { return "Today" }
-        if Calendar.current.isDateInYesterday(date) { return "Yesterday" }
-        if let days = Calendar.current.dateComponents([.day], from: date, to: .now).day, days < 7 {
-            return date.formatted(.dateTime.weekday(.wide))
-        }
-        return date.formatted(.dateTime.month(.abbreviated).day())
-    }
-
-    var historyFullDate: String {
-        (startTime ?? createdAt).formatted(.dateTime.month(.abbreviated).day().year())
     }
 }
