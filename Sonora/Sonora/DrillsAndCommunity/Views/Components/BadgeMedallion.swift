@@ -184,7 +184,10 @@ struct BadgeShape: Shape {
         for i in 0..<sides {
             let a = rotation + Double(i) / Double(sides) * 2 * .pi
             let rr = radii[i % radii.count]
-            let p = CGPoint(x: c.x + rr * cos(a), y: c.y + rr * sin(a))
+            let p = CGPoint(
+                x: c.x + rr * CoreGraphics.cos(CGFloat(a)),
+                y: c.y + rr * CoreGraphics.sin(CGFloat(a))
+            )
             i == 0 ? path.move(to: p) : path.addLine(to: p)
         }
         path.closeSubpath()

@@ -129,10 +129,64 @@ enum SessionStructure {
     /// Reads the stored side. Falls back to a deterministic rule (sorted IDs) so
     /// both phones still agree if `roles` is missing on an older session.
     static func side(for userId: String, in session: Session) -> SessionSide {
-        if let raw = session.roles?[userId], let side = SessionSide(rawValue: raw) {
+        side(forUserID: userId, roles: session.roles, participants: session.participants)
+    }
+
+    /// Same as `side(for:in:)` but from primitives, so callers that only have the raw
+    /// Firestore fields (e.g. `RecordingFinisher`) can resolve a side without a `Session`.
+    static func side(forUserID userID: String, roles: [String: String]?, participants: [String]) -> SessionSide {
+        if let raw = roles?[userID], let side = SessionSide(rawValue: raw) {
             return side
         }
-        return session.participants.sorted().first == userId ? .a : .b
+        return participants.sorted().first == userID ? .a : .b
+    }
+
+    // MARK: - Per-turn analysis
+
+    /// Interview and speech are two-turn, two-person formats where each side is the
+    /// active speaker (the "floor") for exactly one turn, so their analysis should be
+    /// scored on that turn only. Debates (scored head-to-head) and AI sessions are not.
+    static func isPerUserScored(_ session: Session) -> Bool {
+        session.opponentType == .human
+            && session.participants.count == 2
+            && (session.mode == .interview || session.mode == .speech)
+    }
+
+    /// The clip-relative time window during which `side` had the floor, so analysis can
+    /// trim a clip to that person's speaking turn. Interview/speech have exactly two
+    /// turns, so there's a single internal boundary (start of turn 1) = `turnStartedAt`;
+    /// mapped into the clip via `clipStart`. Returns nil (→ analyze the whole clip) for
+    /// other modes, or when the session ended before the second turn began.
+    static func speakingWindow(
+        mode: Session.Mode,
+        side: SessionSide,
+        clipStart: Date,
+        turnStartedAt: Date?,
+        turnIndex: Int?
+    ) -> ClosedRange<TimeInterval>? {
+        guard mode == .interview || mode == .speech else { return nil }
+        let schedule = turns(for: mode)
+        guard let floorTurn = schedule.firstIndex(where: { $0.floor == side }) else { return nil }
+
+        // The boundary only exists once turn 1 actually started. If the session ended
+        // during turn 0, analyze the whole clip rather than guessing.
+        guard (turnIndex ?? 0) >= 1, let turnStart = turnStartedAt else { return nil }
+
+        let boundary = max(0, turnStart.timeIntervalSince(clipStart))
+        return floorTurn == 0 ? 0...boundary : boundary...TimeInterval.greatestFiniteMagnitude
+    }
+
+    /// Convenience over a full `Session`: the window for `userID`'s speaking turn, or nil
+    /// to analyze the whole clip (non per-user session, or missing recording timing).
+    static func speakingWindow(for userID: String, in session: Session) -> ClosedRange<TimeInterval>? {
+        guard isPerUserScored(session), let clipStart = session.recordingStarts?[userID] else { return nil }
+        return speakingWindow(
+            mode: session.mode,
+            side: side(for: userID, in: session),
+            clipStart: clipStart,
+            turnStartedAt: session.turnStartedAt,
+            turnIndex: session.turnIndex
+        )
     }
 
     // MARK: - Interviewer prompts

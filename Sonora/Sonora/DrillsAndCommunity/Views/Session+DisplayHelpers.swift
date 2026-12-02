@@ -44,22 +44,18 @@ enum DebateOutcome {
     var color: Color { self == .win ? HomeColor.olive : Color(hex: 0xC2564A) }
 }
 
-/// Small pill shown beside the "Debate" title: green trophy for a win, red x for a loss.
+/// Small capsule tag shown beside the "Debate" title: green "Win" or red "Loss".
 struct DebateOutcomeBadge: View {
     let outcome: DebateOutcome
 
     var body: some View {
-        HStack(spacing: 3) {
-            Image(systemName: outcome.symbol)
-                .font(.system(size: 9, weight: .bold))
-            Text(outcome.label)
-                .font(.system(size: 10, weight: .bold))
-        }
-        .foregroundStyle(.white)
-        .padding(.horizontal, 7)
-        .padding(.vertical, 2)
-        .background(outcome.color, in: Capsule())
-        .accessibilityLabel("Debate \(outcome.label)")
+        Text(outcome.label)
+            .font(.system(size: 10, weight: .bold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 2)
+            .background(outcome.color, in: Capsule())
+            .accessibilityLabel("Debate \(outcome.label)")
     }
 }
 

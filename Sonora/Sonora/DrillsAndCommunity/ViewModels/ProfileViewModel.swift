@@ -76,6 +76,7 @@ final class ProfileViewModel: ObservableObject {
         var speakingSeconds: Double?
         var earnedIDs: Set<String>
         var skillProfile: SkillProfile?
+        var friendCount: Int
     }
     private static var cache: [String: Snapshot] = [:]
 
@@ -91,6 +92,7 @@ final class ProfileViewModel: ObservableObject {
         speakingSeconds = snap.speakingSeconds
         earnedIDs = snap.earnedIDs
         skillProfile = snap.skillProfile
+        friendCount = snap.friendCount
     }
 
     private func saveToCache() {
@@ -99,7 +101,7 @@ final class ProfileViewModel: ObservableObject {
             totalXP: totalXP, xpLevel: xpLevel,
             completedSessions: completedSessions, completedDrills: completedDrills,
             speakingSeconds: speakingSeconds, earnedIDs: earnedIDs,
-            skillProfile: skillProfile)
+            skillProfile: skillProfile, friendCount: friendCount)
     }
 
     // MARK: - Display values
@@ -284,6 +286,9 @@ extension ProfileViewModel {
         guard ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] != "1" else { return }
         do {
             friendCount = try await FriendshipService().fetchFriends().count
+            // Re-cache so the next visit paints this count immediately instead of
+            // flickering up from 0 while the fetch runs.
+            saveToCache()
         } catch {
             print("Couldn't load friend count: \(error)")
         }

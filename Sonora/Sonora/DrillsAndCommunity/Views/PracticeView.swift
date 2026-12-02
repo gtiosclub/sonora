@@ -5,12 +5,13 @@
 
 import SwiftUI
 
-/// Practice Drills (opened from Quick Start), laid out like the Figma drill library:
-/// header with streak, daily goal, skill chips, Recommended for you, Explore drills.
-/// Drills are grouped by the four skills sessions are scored on. Each skill lists the
-/// user's analyzed sessions whose weakest skill it is (tapping one generates a drill for
-/// that session, as before) and the skill's solo drills.
+/// Practice Drills (opened from Home / Quick Start): today's drill, then the four skills
+/// to browse. `PracticeView(focusSkill:)` is one skill's page: the user's sessions whose
+/// weakest skill it is (a personalized drill is written for each) and the skill's quick drills.
 struct PracticeView: View {
+    /// nil = the main Practice Drills page; set = that skill's page.
+    var focusSkill: DrillSkill? = nil
+
     private enum Destination {
         /// A drill was picked: choose which session to base it on first.
         case chooseSession(StarterDrill, alternatives: [StarterDrill])
@@ -52,11 +53,11 @@ struct PracticeView: View {
     @State private var weakestSkill: DrillSkill?
     /// Two picks, drawn again each time the page loads (see `pickRecommended`).
     @State private var recommended: [Item] = []
-    /// The skill listed under Explore drills. Starts on the weakest skill.
-    @State private var selectedSkill: DrillSkill?
     @State private var generatingID: String?
     @State private var destination: Destination?
     @State private var showDestination = false
+    /// Bumped when AI session titles arrive, so rows re-read `displayPrompt`.
+    @State private var titlesVersion = 0
 
     private var streak: Int { auth.currentUser?.streak ?? 0 }
 
@@ -73,39 +74,27 @@ struct PracticeView: View {
         }
     }
 
-    private var exploreSkill: DrillSkill { selectedSkill ?? weakestSkill ?? .content }
-
-    /// The selected skill's list: the 2 most recent matching sessions, then its solo drills.
-    private var exploreItems: [Item] {
-        Array(sessions(for: exploreSkill).prefix(2)).map(Item.session)
-            + DrillCatalog.standaloneDrills(for: exploreSkill).map(Item.solo)
+    /// Sessions whose weakest skill is `skill`, as library items.
+    private func sessionItems(for skill: DrillSkill) -> [Item] {
+        sessions(for: skill).map(Item.session)
     }
 
+    /// The skill's quick drills (no session needed).
+    private func quickItems(for skill: DrillSkill) -> [Item] {
+        DrillCatalog.standaloneDrills(for: skill).map(Item.solo)
+    }
+
+    /// The single recommended drill shown at the top.
+    private var todaysDrill: Item? { recommended.first }
+
     var body: some View {
+        let _ = titlesVersion
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                header
-                dailyGoalCard
-
-                if !recommended.isEmpty {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Recommended for you")
-                            .font(.system(size: 18, weight: .bold))
-                            .foregroundStyle(HomeColor.text)
-                        HStack(alignment: .top, spacing: 12) {
-                            ForEach(recommended) { item in
-                                recommendedCard(item)
-                            }
-                        }
-                    }
-                }
-
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Explore drills")
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(HomeColor.purple)
-                    skillChips
-                    exploreList
+            VStack(alignment: .leading, spacing: 22) {
+                if let focusSkill {
+                    skillPage(focusSkill)
+                } else {
+                    hub
                 }
             }
             .padding(.horizontal, 20)
@@ -114,79 +103,151 @@ struct PracticeView: View {
         .background(HomeColor.background.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         // Reloads each time the page appears, and after a drill is completed (it
-        // moves lastDrillDate), so Recommended and the sessions stay current.
+        // moves lastDrillDate), so Today's drill and the sessions stay current.
         .task(id: auth.currentUser?.lastDrillDate) { await load() }
         .navigationDestination(isPresented: $showDestination) { destinationView }
     }
 
-    // MARK: Header and daily goal
+    // MARK: Main page
 
-    private var header: some View {
-        HStack(spacing: 10) {
-            BackButton()
-            Tuxley(mood: .wave)
-                .frame(width: 30, height: 36)
-            Text("Practice Drills")
-                .font(.system(size: 26, weight: .bold))
-                .foregroundStyle(HomeColor.text)
-            Spacer(minLength: 8)
-            HStack(spacing: 2) {
-                Image(systemName: "flame")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(HomeColor.orange)
-                Text("\(streak)")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(HomeColor.text)
+    @ViewBuilder
+    private var hub: some View {
+        header
+
+        if let todaysDrill {
+            VStack(alignment: .leading, spacing: 12) {
+                sectionTitle("Today's Drill")
+                todayCard(todaysDrill)
             }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(streak)-day streak")
         }
-    }
 
-    private var goal: Int { StreakService.dailyGoalDrills }
-
-    private var dailyGoalCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Daily goal · \(drilledToday ? 1 : 0) of \(goal) drill\(goal == 1 ? "" : "s")")
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(HomeColor.text)
-            HomeProgressBar(score: drilledToday ? 100 / goal : 0, color: HomeColor.olive)
-            Text(dailyGoalMessage)
-                .font(.caption)
-                .foregroundStyle(HomeColor.text.opacity(0.8))
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard(cornerRadius: 18, tint: HomeColor.yellow)
-    }
-
-    private var dailyGoalMessage: String {
-        if drilledToday { return "Done for today. Your streak is safe!" }
-        return "One drill today keeps your streak going."
-    }
-
-    /// Picks which skill's drills are listed under Explore drills.
-    private var skillChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionTitle("Browse By Skill")
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                 ForEach(DrillSkill.allCases) { skill in
-                    let isOn = skill == exploreSkill
-                    Button {
-                        selectedSkill = skill
+                    NavigationLink {
+                        PracticeView(focusSkill: skill)
                     } label: {
-                        Text(skill.rawValue)
-                            .font(.system(size: 14, weight: isOn ? .semibold : .regular))
-                            .foregroundStyle(isOn ? .white : HomeColor.text)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
-                            .background(isOn ? HomeColor.purple : .white, in: Capsule())
-                            .overlay(Capsule().stroke(isOn ? HomeColor.purple : HomeColor.border))
+                        skillTile(skill)
                     }
                     .buttonStyle(.plain)
                 }
             }
         }
     }
+
+    private func skillTile(_ skill: DrillSkill) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top) {
+                Image(systemName: Self.icon(for: skill))
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(HomeColor.purple)
+                    .frame(width: 36, height: 36)
+                    .background(Color(hex: 0xEDEBF8), in: Circle())
+                Spacer(minLength: 4)
+                if skill == weakestSkill {
+                    Text("Your Focus")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(HomeColor.text)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(HomeColor.yellow, in: Capsule())
+                }
+            }
+            Text(skill.rawValue)
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(HomeColor.purple)
+            Text(Self.tagline(for: skill))
+                .font(.caption)
+                .foregroundStyle(HomeColor.inactive)
+                .lineLimit(1)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard(cornerRadius: 18, interactive: true)
+    }
+
+    /// One short line for a tile; the skill page shows the full `blurb`.
+    static func tagline(for skill: DrillSkill) -> String {
+        switch skill {
+        case .content: "Make strong points"
+        case .clarity: "Speak clearly"
+        case .confidence: "Sound sure of yourself"
+        case .engagement: "Keep them hooked"
+        }
+    }
+
+    static func icon(for skill: DrillSkill) -> String {
+        switch skill {
+        case .content: "text.bubble"
+        case .clarity: "waveform"
+        case .confidence: "figure.stand"
+        case .engagement: "sparkles"
+        }
+    }
+
+    // MARK: Skill page
+
+    @ViewBuilder
+    private func skillPage(_ skill: DrillSkill) -> some View {
+        DrillTopBar(title: skill.rawValue)
+
+        Text(skill.blurb)
+            .font(.system(size: 15))
+            .foregroundStyle(HomeColor.inactive)
+
+        let personalized = sessionItems(for: skill)
+        if !personalized.isEmpty {
+            listGroup("Personalized For You", personalized)
+        }
+        listGroup("Quick Drills", quickItems(for: skill))
+    }
+
+    // MARK: Header and daily goal
+
+    /// Title centered on the page; back button on the left, streak and goal on the right.
+    private var header: some View {
+        ZStack {
+            Text("Practice Drills")
+                .font(.system(size: 24, weight: .bold))
+                .foregroundStyle(HomeColor.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .padding(.horizontal, 84)
+            HStack(spacing: 8) {
+                BackButton()
+                Spacer(minLength: 8)
+                HStack(spacing: 2) {
+                    Image(systemName: "flame")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(HomeColor.orange)
+                    Text("\(streak)")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(HomeColor.text)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("\(streak)-day streak")
+                goalMark
+            }
+        }
+    }
+
+    /// Daily goal: a green check once today's drill is done, an empty dashed circle before.
+    private var goalMark: some View {
+        Image(systemName: drilledToday ? "checkmark.circle.fill" : "circle.dashed")
+            .font(.system(size: 22, weight: .semibold))
+            .foregroundStyle(drilledToday ? HomeColor.olive : HomeColor.inactive)
+            .accessibilityLabel(drilledToday ? "Daily goal done" : "Daily goal not done yet")
+    }
+
+    private func sectionTitle(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 19, weight: .bold))
+            .foregroundStyle(HomeColor.text)
+            .frame(maxWidth: .infinity, alignment: .center)
+    }
+
+    private var goal: Int { StreakService.dailyGoalDrills }
 
     // MARK: Drills
 
@@ -199,7 +260,7 @@ struct PracticeView: View {
 
     private func subtitle(of item: Item) -> String {
         switch item {
-        case .session(let session): "From your \(session.mode.title.lowercased()) · \(session.detailLine)"
+        case .session(let session): "\(session.mode.title) · \(session.detailLine)"
         case .solo(let starter): starter.mode.title
         }
     }
@@ -211,51 +272,110 @@ struct PracticeView: View {
         }
     }
 
-    private func recommendedCard(_ item: Item) -> some View {
-        Button {
+    private func icon(of item: Item) -> String {
+        switch item {
+        case .session(let session): session.mode.icon
+        case .solo(let starter): starter.drill.icon
+        }
+    }
+
+    /// Why this drill is suggested, in plain words.
+    private func reason(for item: Item) -> String {
+        switch item {
+        case .session(let session):
+            guard let skill = item.skill else { return "Written from your last \(session.mode.title.lowercased())" }
+            return "Your \(skill.rawValue.lowercased()) was lowest in this \(session.mode.title.lowercased())"
+        case .solo:
+            if let skill = item.skill, skill == weakestSkill {
+                return "Builds \(skill.rawValue.lowercased()), your lowest skill"
+            }
+            return "A good drill to start with"
+        }
+    }
+
+    /// One full-width card: what the drill is, why, how long, and a Start button.
+    private func todayCard(_ item: Item) -> some View {
+        let isSession: Bool = { if case .session = item { return true }; return false }()
+        let detail = (["2 min", modeTitle(of: item)] + [item.skill?.rawValue].compactMap { $0 }).joined(separator: " · ")
+        return Button {
             Task { await open(item) }
         } label: {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(title(of: item))
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(HomeColor.purple)
-                    .multilineTextAlignment(.leading)
-                    .lineLimit(2)
-                DrillPill(text: modeTitle(of: item), color: .white)
-                Spacer(minLength: 0)
-                if generatingID == item.id {
-                    ProgressView().tint(HomeColor.purple)
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .center, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label(isSession ? "Personalized For You" : "Quick Drill",
+                              systemImage: isSession ? "sparkles" : "bolt")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(HomeColor.purple.opacity(0.75))
+                        Text(title(of: item))
+                            .font(.system(size: 20, weight: .bold))
+                            .foregroundStyle(HomeColor.purple)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(2)
+                        Text(detail)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(HomeColor.purple.opacity(0.8))
+                    }
+                    Spacer(minLength: 8)
+                    Group {
+                        if generatingID == item.id {
+                            ProgressView().tint(.white)
+                        } else {
+                            Text("Start")
+                                .font(.system(size: 15, weight: .bold))
+                        }
+                    }
+                    .foregroundStyle(.white)
+                    .frame(width: 76, height: 40)
+                    .background(HomeColor.purple, in: Capsule())
                 }
+                Label(reason(for: item), systemImage: "lightbulb")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(HomeColor.text.opacity(0.8))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .background(.white.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
             }
-            .padding(14)
-            .frame(maxWidth: .infinity, minHeight: 110, alignment: .topLeading)
-            .glassCard(cornerRadius: 16, tint: HomeColor.lavender, interactive: true)
+            .padding(18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glassCard(cornerRadius: 20, tint: HomeColor.lavender, interactive: true)
         }
         .buttonStyle(.plain)
         .disabled(generatingID != nil)
     }
 
-    /// The selected skill's drills as rows inside one card.
-    private var exploreList: some View {
-        VStack(spacing: 0) {
-            ForEach(Array(exploreItems.enumerated()), id: \.element.id) { index, item in
-                if index > 0 {
-                    Divider().padding(.leading, 14)
+    /// A titled card of drill rows.
+    private func listGroup(_ title: String, _ items: [Item]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title)
+                .font(.system(size: 17, weight: .bold))
+                .foregroundStyle(HomeColor.text)
+            VStack(spacing: 0) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    if index > 0 {
+                        Divider().padding(.leading, 58)
+                    }
+                    drillRow(item)
                 }
-                drillRow(item)
             }
+            .glassCard(cornerRadius: 14)
         }
-        .glassCard(cornerRadius: 14)
     }
 
     private func drillRow(_ item: Item) -> some View {
         Button {
             Task { await open(item) }
         } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
+                Image(systemName: icon(of: item))
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(HomeColor.purple)
+                    .frame(width: 32, height: 32)
+                    .background(Color(hex: 0xEDEBF8), in: Circle())
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title(of: item))
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(HomeColor.text)
                         .lineLimit(1)
                     Text(subtitle(of: item))
@@ -343,6 +463,9 @@ struct PracticeView: View {
 
         let pastDrills = (try? await DrillCompletionService.completedDrills(userId: userId)) ?? []
         recommended = pickRecommended(focus: Array(ranked.prefix(2)), pastDrills: pastDrills)
+
+        // Title untitled sessions with AI (cached), then refresh the rows.
+        if await SessionTitles.generateMissing(for: sessions) { titlesVersion += 1 }
     }
 
     /// Two drills for the user's two weakest skills, picked at random so the list
