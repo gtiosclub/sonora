@@ -219,14 +219,23 @@ struct PostCard: View {
                 DrillRecordingPlayer(path: path, isVideo: post.recordingIsVideo ?? false)
             }
 
-            // Reaction count and comment count
+            // Reactions and action buttons on one line
             HStack(spacing: 8) {
+                // Show your reaction when you've reacted
+                if isCheered {
+                    Text(myEmoji ?? "👏")
+                        .font(.system(size: 14))
+                        .frame(width: 28, height: 28)
+                        .background(HomeColor.purple, in: Circle())
+                }
                 if post.commentCount > 0 {
                     Text("\(post.commentCount) comment\(post.commentCount == 1 ? "" : "s")")
                         .font(.system(size: 13))
                         .foregroundStyle(HomeColor.inactive)
                 }
+
                 Spacer()
+
                 Button(action: onComment) {
                     Image(systemName: "bubble.left")
                         .font(.system(size: 14, weight: .medium))
@@ -246,26 +255,27 @@ struct PostCard: View {
                         .padding(.vertical, 8)
                         .background(isCheered ? HomeColor.purple : HomeColor.lavender.opacity(0.5), in: Capsule())
                 }
-            }.buttonStyle(.plain)
-
+            }
+            .buttonStyle(.plain)
 
             // Emoji reaction picker
             if showReactions {
-                HStack(spacing: 12) {
-                    Spacer()
+                HStack(spacing: 0) {
                     ForEach(reactionEmojis, id: \.self) { emoji in
                         Button {
+                            myEmoji = emoji
                             onCheer()
                             showReactions = false
                         } label: {
                             Text(emoji)
-                                .font(.system(size: 25))
+                                .font(.system(size: 28))
+                                .frame(maxWidth: .infinity)
                         }
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(HomeColor.lavender.opacity(0.3), in: Capsule())
+                .padding(.vertical, 10)
+                .padding(.horizontal, 8)
+                .background(HomeColor.lavender.opacity(0.3), in: RoundedRectangle(cornerRadius: 16))
                 .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .trailing)))
             }
         }
