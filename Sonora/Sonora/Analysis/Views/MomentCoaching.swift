@@ -72,11 +72,6 @@ struct MomentCoaching: Equatable {
             explanation = "Your voice got quieter here."
             advice = "Keep your volume up through the end of each sentence."
 
-        case .posture:
-            title = finding.message
-            explanation = "Your stance moved around enough to be distracting."
-            advice = "Plant your feet shoulder-width apart and keep your shoulders level and still."
-
         case .other:
             title = finding.message
             explanation = "Something here is worth a second listen."

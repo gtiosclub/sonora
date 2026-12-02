@@ -51,10 +51,6 @@ struct LiveSessionView: View {
     /// When the partner first showed up in the call. The session only counts once
     /// you've both been on it for `minimumSeconds`.
     private static let minimumSeconds: TimeInterval = 30
-    /// A session shorter than this has essentially nothing to analyze, so it's discarded
-    /// (not saved, uploaded, or scored) rather than completed. Measured as elapsed time
-    /// since `startTime`, matching the `durationSeconds` that `completeSession` records.
-    private static let minimumSaveSeconds: TimeInterval = 5
 
     private var channelName: String {
         "sonora-\(session.id)"
@@ -267,15 +263,6 @@ struct LiveSessionView: View {
 
     private func wrapUp(markComplete: Bool) async {
         guard !isEnding else { return }
-
-        // Too short to be worth anything: discard instead of saving. Only the side that
-        // ends the session makes this call (markComplete); the other phone follows via the
-        // session listener when it sees the doc marked deleted by leaveEarly.
-        if markComplete, isTooShortToSave {
-            await leaveEarly()
-            return
-        }
-
         isEnding = true
         let sessionID = session.id
 
@@ -295,13 +282,6 @@ struct LiveSessionView: View {
     private var hasEnoughToSave: Bool {
         guard let partnerJoinedAt else { return false }
         return Date().timeIntervalSince(partnerJoinedAt) >= Self.minimumSeconds
-    }
-
-    /// The session ran for less than `minimumSaveSeconds`, so there's nothing to save.
-    /// Defaults to saving if the start time is somehow missing (safer than dropping it).
-    private var isTooShortToSave: Bool {
-        guard let start = current.startTime else { return false }
-        return Date().timeIntervalSince(start) < Self.minimumSaveSeconds
     }
 
     /// Leaves a session that never really happened: nothing is uploaded, it isn't

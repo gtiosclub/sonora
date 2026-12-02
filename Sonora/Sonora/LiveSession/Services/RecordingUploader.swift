@@ -161,14 +161,6 @@ enum RecordingFinisher {
                 let result = try await SessionAnalyzer()
                     .analyze(videoURL: clip, speechType: mode.speechType,
                              sessionID: sessionID, userID: cacheUserID)
-                // No speech detected → meaningless default scores. Don't cache or save
-                // them (and don't award XP); the review screen shows a "couldn't analyze"
-                // message instead.
-                guard !result.transcript.words.isEmpty else {
-                    print("Skipping save: no speech detected in recording")
-                    if clip != localVideo { try? FileManager.default.removeItem(at: clip) }
-                    return
-                }
                 // Cache the full report so the feedback screen reuses this analysis
                 // instead of re-running the Vision + Content/Summary pipelines a second
                 // time (two analyses at once contend for the Neural Engine and make both
@@ -197,31 +189,16 @@ enum RecordingFinisher {
             .flatMap(Session.OpponentType.init(rawValue:)) ?? .human
         let perUser = opponentType == .human && participants.count == 2
             && (mode == .interview || mode == .speech)
-        guard perUser else { return (perUser, nil) }
-        guard let clipStart else {
-            print("[per-turn] whole-clip fallback (background) user=\(userID) clipStart=nil (Agora localStart missing)")
-            return (perUser, nil)
-        }
+        guard perUser, let clipStart else { return (perUser, nil) }
 
         let side = SessionStructure.side(
             forUserID: userID, roles: data["roles"] as? [String: String], participants: participants
         )
-        let turnStartedAt = (data["turnStartedAt"] as? Timestamp)?.dateValue()
-        let turnIndex = data["turnIndex"] as? Int
         let window = SessionStructure.speakingWindow(
             mode: mode, side: side, clipStart: clipStart,
-            turnStartedAt: turnStartedAt, turnIndex: turnIndex
+            turnStartedAt: (data["turnStartedAt"] as? Timestamp)?.dateValue(),
+            turnIndex: data["turnIndex"] as? Int
         )
-        if window == nil {
-            // Per-user session with a clip start but still no window → the whole clip gets
-            // analyzed and the partner's turn leaks into this user's scores. Log the turn
-            // fields so we can see which one was missing on a real session.
-            print("""
-            [per-turn] whole-clip fallback (background) user=\(userID) \
-            turnStartedAt=\(turnStartedAt.map(String.init(describing:)) ?? "nil") \
-            turnIndex=\(turnIndex.map(String.init) ?? "nil")
-            """)
-        }
         return (perUser, window)
     }
 }

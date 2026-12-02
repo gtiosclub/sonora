@@ -130,14 +130,7 @@ struct SessionScorer {
             }
             confidenceBands.append(postureBand)
             metrics.append(Metric(name: "Posture stability", value: swayPercent))
-
-            // Surface a moment when posture needs work, so it shows up in Moments to Review
-            // (the score alone doesn't say what to fix). One whole-clip finding, like
-            // low-eye-contact, since sway/tilt are aggregate over the session.
-            if postureBand == .needsWork {
-                let message = swayPercent > 5 ? "Swaying / shifting a lot" : "Leaning to one side"
-                findings.append(Finding(start: 0, duration: video.duration, message: message, kind: .posture))
-            }
+            print("postures: \(video.postures.count), sway: \(swayPercent), tilt: \(averageTilt), band: \(postureBand)")
         }
 
         let hedges = hedgeAnalyzer.findHedges(in: words)

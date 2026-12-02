@@ -44,17 +44,20 @@ struct DrillHistoryView: View {
                     }
                     .drillCard()
                 case .loaded:
-                    VStack(spacing: 12) {
-                        ForEach(drills) { drill in
+                    VStack(spacing: 0) {
+                        ForEach(Array(drills.enumerated()), id: \.element.id) { index, drill in
+                            if index > 0 {
+                                Divider().padding(.leading, 60)
+                            }
                             NavigationLink {
                                 DrillHistoryDetailView(drill: drill)
                             } label: {
                                 row(drill)
                             }
                             .buttonStyle(.plain)
-                            .glassCard(cornerRadius: 18, interactive: true)
                         }
                     }
+                    .glassCard(cornerRadius: 16)
                 }
             }
             .padding(.horizontal, 20)
@@ -86,8 +89,8 @@ struct DrillHistoryView: View {
                 .font(.caption2.bold())
                 .foregroundStyle(HomeColor.inactive)
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
         .contentShape(Rectangle())
     }
 
@@ -127,26 +130,16 @@ struct DrillHistoryDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 FeedbackHeader(
-                    title: "Drill Feedback",
+                    title: "Drill feedback",
                     subtitle: "\(drill.subSkill) · \(drill.date.formatted(date: .abbreviated, time: .omitted))",
                     backTitle: "Past drills",
                     mascotAsset: "TuxleyHappy"
                 )
                 DrillScoreCard(feedback: feedback)
-                section("Skill Breakdown") { DrillSkillBreakdown(skills: feedback.skills) }
-                if !drill.summary.isEmpty {
-                    section("Feedback") {
-                        Text(drill.summary)
-                            .font(.system(size: 14))
-                            .foregroundStyle(FeedbackColor.plum)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .feedbackCard()
-                    }
-                }
+                section("Skill breakdown") { DrillSkillBreakdown(skills: feedback.skills) }
 
                 if let path = drill.recordingPath {
-                    section("Your Response") {
+                    section("Your response") {
                         VStack(alignment: .leading, spacing: 14) {
                             DrillRecordingPlayer(path: path, isVideo: drill.recordingIsVideo ?? false)
                             if !drill.transcript.isEmpty { transcriptToggle }
@@ -154,7 +147,7 @@ struct DrillHistoryDetailView: View {
                         .feedbackCard()
                     }
                 } else if !drill.transcript.isEmpty {
-                    section("Your Response") { transcriptToggle.feedbackCard() }
+                    section("Your response") { transcriptToggle.feedbackCard() }
                 }
 
                 section("Details") { detailsCard }

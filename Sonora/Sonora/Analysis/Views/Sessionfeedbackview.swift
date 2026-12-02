@@ -40,9 +40,6 @@ struct SessionFeedback {
     /// Overall scores, oldest -> newest, ending on this session. Fewer than 2 = no history.
     let recentScores: [Double]
     let progressChange: Int       // percent vs the previous session
-    /// Coaching summary (SummaryGenerator). Shown as written feedback; empty when the
-    /// on-device model wasn't available.
-    var summary: String = ""
     var isLoading = false
 }
 
@@ -64,8 +61,6 @@ struct SessionFeedbackView: View {
     @State private var showTranscript = false
     /// Moment to open the transcript screen on (Moments tab). Nil = Transcript tab.
     @State private var openMoment: Finding?
-    /// Collapses a long coaching summary to a few lines until the reader expands it.
-    @State private var summaryExpanded = false
     
     /// When both are set, the view checks for partner feedback about this user.
     var sessionID: String? = nil
@@ -76,20 +71,17 @@ struct SessionFeedbackView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 FeedbackHeader(
-                    title: "Session Feedback",
+                    title: "Session feedback",
                     subtitle: "\(feedback.sessionType) · \(feedback.duration)"
                 )
                 if let note { noteBanner(note) }
                 overallCard
 
-                section("Skill Breakdown") { skillCard }
+                section("Skill breakdown") { skillCard }
                 if let partnerFeedback {
-                    section("Partner Feedback") { PartnerFeedbackCard(feedback: partnerFeedback) }
+                    section("Partner feedback") { PartnerFeedbackCard(feedback: partnerFeedback) }
                 }
-                if !feedback.summary.isEmpty {
-                    section("Feedback") { feedbackSummaryCard }
-                }
-                section("Moments to Review") { momentCard }
+                section("Moments to review") { momentCard }
                 section("Progress") { progressCard }
                 if let actions { actions }
             }
@@ -155,7 +147,7 @@ struct SessionFeedbackView: View {
     private var overallCard: some View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Overall Score")
+                Text("Overall score")
                     .font(.system(size: 18, weight: .semibold))
                 Text(comparisonText)
                     .font(.system(size: 12))
@@ -186,35 +178,6 @@ struct SessionFeedbackView: View {
         if change < 0 { return "↓ \(-change) points \(last)" }
         return "Same score as your last \(feedback.sessionType.lowercased())"
     }
-
-    // MARK: Feedback summary
-
-    private var feedbackSummaryCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(feedback.summary)
-                .font(.system(size: 14))
-                .foregroundStyle(FeedbackColor.plum)
-                .fixedSize(horizontal: false, vertical: true)
-                .lineLimit(summaryExpanded ? nil : 4)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            if isSummaryLong {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.2)) { summaryExpanded.toggle() }
-                } label: {
-                    Text(summaryExpanded ? "Show less" : "Read more")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(FeedbackColor.orange)
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint(summaryExpanded ? "Collapses the feedback" : "Shows the full feedback")
-            }
-        }
-        .feedbackCard()
-    }
-
-    /// Only long summaries get a Read more / Show less toggle.
-    private var isSummaryLong: Bool { feedback.summary.count > 220 }
 
     // MARK: Skills
 

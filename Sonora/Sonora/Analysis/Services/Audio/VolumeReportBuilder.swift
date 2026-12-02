@@ -54,28 +54,6 @@ struct VolumeReportBuilder {
         closeRun(endingBefore: samples.count)
         return runs
     }
-    /// Low-volume runs that overlap spoken words — i.e. the person was quiet *while
-    /// speaking*, not just silent between sentences (RMS is near zero in any pause, so
-    /// without this filter every natural pause would be flagged as "volume dropped").
-    static func speechOverlappingReport(
-        samples: [VolumeSample], words: [TranscriptWord]
-    ) -> (metrics: [Metric], findings: [Finding]) {
-        guard !samples.isEmpty else { return ([], []) }
-        let (mean, stdDev) = statistics(of: samples.map(\.rms))
-        let metrics = [
-            Metric(name: "Average volume", value: mean),
-            Metric(name: "Volume variation", value: stdDev),
-        ]
-        let findings = lowVolumeRuns(in: samples)
-            .filter { run in
-                let lo = run.start, hi = run.start + run.duration
-                return words.contains { $0.start < hi && $0.end > lo }
-            }
-            .map { Finding(start: $0.start, duration: $0.duration,
-                           message: "Volume dropped while speaking", kind: .volume) }
-        return (metrics, findings)
-    }
-
     private func makeMetric(name: String, value: Double) -> Metric {
         Metric(name: name, value: value)
     }

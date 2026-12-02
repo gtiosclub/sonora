@@ -19,20 +19,11 @@ struct PauseAnalyzer {
     /// just floods the feedback screen with moments that aren't actually problems.
     var minimumPause: TimeInterval = 2.0
 
-    /// Gaps longer than this are NOT counted as the speaker's pause. In the two-person
-    /// live formats (interview/speech) a clip is trimmed to the user's own turn, but if
-    /// that trim falls back to the whole clip — or bleeds by a few seconds at the turn
-    /// boundary — the other person's entire speaking stretch shows up as one huge gap
-    /// between the user's words. No real within-speech pause runs this long, so capping
-    /// here keeps the other speaker's turn (or dead air) from being blamed on the user.
-    var maximumPause: TimeInterval = 15.0
-
-    /// Returns every gap between consecutive words in `[minimumPause, maximumPause]`.
+    /// Returns every gap between consecutive words that is at least `minimumPause` long.
     func findPauses(in words: [TranscriptWord]) -> [Pause] {
         zip(words, words.dropFirst()).compactMap { previous, next in
             let gap = next.start - previous.end
-            return (minimumPause...maximumPause).contains(gap)
-                ? Pause(start: previous.end, end: next.start) : nil
+            return gap >= minimumPause ? Pause(start: previous.end, end: next.start) : nil
         }
     }
 

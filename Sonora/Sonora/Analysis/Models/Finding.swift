@@ -21,7 +21,7 @@ struct Finding: Codable, Equatable {
     var term: String? = nil
 
     enum Kind: String, Codable, CaseIterable {
-        case filler, hedge, pause, rushed, mumble, repetition, lookAway, lowEyeContact, volume, posture, other
+        case filler, hedge, pause, rushed, mumble, repetition, lookAway, lowEyeContact, volume, other
     }
 
     /// `kind` if it was set, otherwise a best guess from the message text.
@@ -37,7 +37,6 @@ struct Finding: Codable, Equatable {
         if text.hasPrefix("looked away") { return .lookAway }
         if text.hasPrefix("low eye contact") { return .lowEyeContact }
         if text.hasPrefix("volume") { return .volume }
-        if text.hasPrefix("sway") || text.hasPrefix("lean") || text.contains("posture") { return .posture }
         return .other
     }
 
