@@ -261,9 +261,12 @@ struct CommunityView: View {
                 Button {
                     showComposer = true
                 } label: {
-                    Label("Post", systemImage: "square.and.pencil")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(HomeColor.purple)
+                    Label("Post", systemImage: "plus")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(HomeColor.purple, in: Capsule())
                 }
             }
 

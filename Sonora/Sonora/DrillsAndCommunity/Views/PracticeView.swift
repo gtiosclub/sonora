@@ -46,6 +46,9 @@ struct PracticeView: View {
         }
     }
 
+    /// When false, hides the back button (used when PracticeView is the tab root).
+    var showBackButton = true
+
     @Environment(AuthManager.self) private var auth
 
     /// Recent completed sessions in every mode, newest first, with this user's scores.
@@ -215,7 +218,9 @@ struct PracticeView: View {
                 .minimumScaleFactor(0.7)
                 .padding(.horizontal, 84)
             HStack(spacing: 8) {
-                BackButton()
+                if showBackButton {
+                    BackButton()
+                }
                 Spacer(minLength: 8)
                 HStack(spacing: 2) {
                     Image(systemName: "flame")

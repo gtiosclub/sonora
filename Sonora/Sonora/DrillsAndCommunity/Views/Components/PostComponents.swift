@@ -5,6 +5,9 @@
 
 import SwiftUI
 
+
+
+
 extension PostKind {
     /// What follows the name on a post: "Joe completed a drill".
     var action: String {
@@ -49,6 +52,9 @@ struct InitialsAvatar: View {
     }
 }
 
+/// The emoji options users can react with.
+private let reactionEmojis = ["👏", "🔥", "💪", "❤️", "🎉", "😛","😘","😱","🫪"]
+
 /// One post in the Friend activity feed.
 struct PostCard: View {
     let post: Post
@@ -61,30 +67,92 @@ struct PostCard: View {
     var onAuthorTap: (() -> Void)? = nil
 
     @State private var confirmDelete = false
+    @State private var showReactions = false
+    /// The emoji this user picked (only remembered while the card is on screen).
+    @State private var myEmoji: String?
+    
+    /// The card's background tint based on the post kind (and badge category).
+    private var cardTint: Color {
+        switch post.kind {
+        case .sessionCompleted:
+            return HomeColor.olive.opacity(0.25)
+        case .drillCompleted:
+            return HomeColor.lavender.opacity(0.4)
+        case .badgeEarned:
+            if let badge = lookupBadge() {
+                switch badge.category {
+                case .sessions: return HomeColor.olive.opacity(0.25)
+                case .drills: return HomeColor.lavender.opacity(0.4)
+                case .streak: return ProfilePalette.lightApricot.opacity(0.45)
+                case .weeklyWins: return HomeColor.lavender.opacity(0.4)
+                }
+            }
+            return ProfilePalette.lightApricot.opacity(0.45)
+        case .manual:
+            return ProfilePalette.lightApricot.opacity(0.45)
+        }
+    }
+
+    /// Look up the badge definition from the catalog by the post's associated badge ID.
+    private func lookupBadge() -> AchievementDefinition? {
+        guard let badgeID = post.associatedBadgeID else { return nil }
+        // Check regular badges first
+        if let badge = AchievementCatalog.all.first(where: { $0.id == badgeID }) {
+            return badge
+        }
+        // Check streak badges (dynamic IDs like "streak-5", "streak-10", etc.)
+        if badgeID.hasPrefix("streak-"),
+           let days = Int(badgeID.replacingOccurrences(of: "streak-", with: "")) {
+            return AchievementCatalog.streakBadges(heldTier: days).first(where: { $0.id == badgeID })
+        }
+        return nil
+    }
+
+    private var authorHeaderContent: some View {
+        HStack(alignment: .top, spacing: 12) {
+            UserAvatar(userId: post.userId, size: 40) {
+                InitialsAvatar(name: post.authorName)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text("\(Text(isMine ? "You" : post.authorName).fontWeight(.semibold)) \(post.kind.action)")
+                        .font(.system(size: 15))
+                        .foregroundStyle(HomeColor.text)
+                        .multilineTextAlignment(.leading)
+                    if isMine {
+                        Text("You")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(HomeColor.purple, in: Capsule())
+                    }
+                }
+                Text(timeAgo(post.date))
+                    .font(.caption)
+                    .foregroundStyle(HomeColor.inactive)
+            }
+        }
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
+    private var authorHeader: some View {
+        if let onAuthorTap {
+            Button(action: onAuthorTap) { authorHeaderContent }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens \(post.authorName)'s profile")
+        } else {
+            authorHeaderContent
+        }
+    }
+    
+    
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
-                Button { onAuthorTap?() } label: {
-                    HStack(alignment: .top, spacing: 12) {
-                        UserAvatar(userId: post.userId, size: 40) {
-                            InitialsAvatar(name: post.authorName)
-                        }
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("\(Text(isMine ? "You" : post.authorName).fontWeight(.semibold)) \(post.kind.action)")
-                                .font(.system(size: 15))
-                                .foregroundStyle(HomeColor.text)
-                                .multilineTextAlignment(.leading)
-                            Text(timeAgo(post.date))
-                                .font(.caption)
-                                .foregroundStyle(HomeColor.inactive)
-                        }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(onAuthorTap == nil)
-                .accessibilityHint(onAuthorTap == nil ? "" : "Opens \(post.authorName)'s profile")
+                authorHeader
                 Spacer(minLength: 0)
                 if isMine {
                     Menu {
@@ -107,7 +175,38 @@ struct PostCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            if let snapshot = post.snapshot, !snapshot.isEmpty {
+            // Badge posts: show the badge medallion with name underneath.
+            if post.kind == .badgeEarned, let badgeDef = lookupBadge() {
+                VStack(spacing: 8) {
+                    BadgeMedallion(badge: badgeDef, size: 96)
+                    Text(badgeDef.name)
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(HomeColor.purple)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+            } else if post.kind == .badgeEarned, let snapshot = post.snapshot, !snapshot.isEmpty {
+                // Fallback if badge definition not found
+                let parts = snapshot.split(separator: " ", maxSplits: 1)
+                VStack(spacing: 8) {
+                    if parts.count >= 2 {
+                        Text(String(parts[0]))
+                            .font(.system(size: 44))
+                            .frame(width: 96, height: 96)
+                            .background(HomeColor.yellow, in: Circle())
+                        Text(String(parts[1]))
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(HomeColor.purple)
+                    } else {
+                        Text(snapshot)
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(HomeColor.purple)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+            } else if let snapshot = post.snapshot, !snapshot.isEmpty {
                 Text(snapshot)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(HomeColor.text)
@@ -120,29 +219,60 @@ struct PostCard: View {
                 DrillRecordingPlayer(path: path, isVideo: post.recordingIsVideo ?? false)
             }
 
+            // Reaction count and comment count
             HStack(spacing: 8) {
-                Button(action: onCheer) {
-                    Label("Cheer · \(post.cheers.count)", systemImage: isCheered ? "hands.clap.fill" : "hands.clap")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(isCheered ? .white : HomeColor.purple)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(isCheered ? HomeColor.purple : HomeColor.lavender, in: Capsule())
+                if post.commentCount > 0 {
+                    Text("\(post.commentCount) comment\(post.commentCount == 1 ? "" : "s")")
+                        .font(.system(size: 13))
+                        .foregroundStyle(HomeColor.inactive)
                 }
-                .accessibilityLabel(isCheered ? "Remove cheer, \(post.cheers.count) cheers" : "Cheer, \(post.cheers.count) cheers")
-
+                Spacer()
                 Button(action: onComment) {
-                    Label("Comment · \(post.commentCount)", systemImage: "bubble.left")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(HomeColor.text)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(Color(hex: 0xFFF3D6), in: Capsule())
+                    Image(systemName: "bubble.left")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(HomeColor.purple)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(HomeColor.lavender.opacity(0.5), in: Capsule())
                 }
+
+                Button {
+                    showReactions.toggle()
+                } label: {
+                    Text("React")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(isCheered ? .white : HomeColor.purple)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(isCheered ? HomeColor.purple : HomeColor.lavender.opacity(0.5), in: Capsule())
+                }
+            }.buttonStyle(.plain)
+
+
+            // Emoji reaction picker
+            if showReactions {
+                HStack(spacing: 12) {
+                    Spacer()
+                    ForEach(reactionEmojis, id: \.self) { emoji in
+                        Button {
+                            onCheer()
+                            showReactions = false
+                        } label: {
+                            Text(emoji)
+                                .font(.system(size: 25))
+                        }
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(HomeColor.lavender.opacity(0.3), in: Capsule())
+                .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .trailing)))
             }
-            .buttonStyle(.plain)
         }
-        .drillCard()
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(cardTint, in: RoundedRectangle(cornerRadius: 18))
+        .animation(.easeOut(duration: 0.2), value: showReactions)
         .confirmationDialog("Delete this post?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive, action: onDelete)
         } message: {
