@@ -131,8 +131,14 @@ struct AISessionView: View {
             NavigationStack {
                 LiveSessionAnalysisView(session: session, userID: userID) {
                     showAnalysis = false
-                    if let onExit { onExit() } else { dismiss() }
                 }
+            }
+        }
+        // However the analysis closes (the feedback screen's back chevron, or Close on a
+        // loading/error screen), leave the finished AI session instead of landing back on it.
+        .onChange(of: showAnalysis) { _, isPresenting in
+            if !isPresenting {
+                if let onExit { onExit() } else { dismiss() }
             }
         }
         .onChange(of: model.status) { _, status in

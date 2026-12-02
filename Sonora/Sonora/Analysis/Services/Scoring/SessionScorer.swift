@@ -29,17 +29,23 @@ struct SessionScorer {
     }
 
     /// Each sub-metric lands in one of these bands, which map to a 0–100 score
-    /// (Good = 100, OK = 70, Needs work = 40), per the rubric.
+    /// (Good = 100, OK = 60, Needs work = 25). Strict on purpose: an all-"OK"
+    /// session lands at 60, so a high score has to be earned.
     private enum Band {
         case good, ok, needsWork
         var score: Double {
             switch self {
             case .good: 100
-            case .ok: 70
-            case .needsWork: 40
+            case .ok: 60
+            case .needsWork: 25
             }
         }
     }
+
+    /// Below this many words there isn't enough speech to judge rate-based metrics
+    /// (fillers, hedges, mumbling, vocabulary). Without this, saying almost nothing
+    /// gives rates of 0, which would otherwise score as "Good".
+    private static let minimumWords = 30
 
     private let fillerAnalyzer = FillerWordAnalyzer()
     private let hedgeAnalyzer = HedgeAnalyzer()
@@ -52,6 +58,7 @@ struct SessionScorer {
     ) -> Result {
         let words = transcript.words
         let minutes = Self.spanMinutes(words)
+        let tooLittleSpeech = words.count < Self.minimumWords
 
         var metrics: [Metric] = []
         var findings: [Finding] = []
@@ -60,7 +67,8 @@ struct SessionScorer {
 
         let fillers = fillerAnalyzer.findFillers(in: words)
         let fillerRate = minutes > 0 ? Double(fillers.count) / minutes : 0
-        let fillerBand: Band = fillerRate < 2 ? .good : (fillerRate <= 5 ? .ok : .needsWork)
+        let fillerBand: Band = tooLittleSpeech ? .needsWork
+            : (fillerRate < 1 ? .good : (fillerRate <= 3 ? .ok : .needsWork))
         metrics.append(Metric(name: "Filler rate (per min)", value: fillerRate))
         findings += fillers.map {
             Finding(start: $0.start, duration: 0, message: "Filler word: \"\($0.text)\"",
@@ -73,15 +81,19 @@ struct SessionScorer {
 
         let mumbleRuns = Self.mumblingRuns(words)
         let mumbleRate = minutes > 0 ? Double(mumbleRuns.count) / minutes : 0
-        let mumbleBand: Band = mumbleRate <= 1 ? .good : (mumbleRate <= 3 ? .ok : .needsWork)
+        let mumbleBand: Band = tooLittleSpeech ? .needsWork
+            : (mumbleRate <= 0.5 ? .good : (mumbleRate <= 1.5 ? .ok : .needsWork))
         metrics.append(Metric(name: "Mumbling runs", value: Double(mumbleRuns.count)))
         findings += mumbleRuns.map {
             Finding(start: $0.start, duration: 0, message: "Unclear / mumbled stretch", kind: .mumble)
         }
 
         let windows = Self.wpmWindows(words)
-        let rushedWindows = windows.enumerated().filter { $0.element > 190 }
-        let rushedBand: Band = rushedWindows.isEmpty ? .good : (rushedWindows.count <= 2 ? .ok : .needsWork)
+        // "Rushed" is relative to the speech type's good pace (presentation/interview
+        // 175 wpm, debate 215 wpm), so a debater at a normal debate pace isn't flagged.
+        let rushedThreshold = speechType.goodPace.upperBound + 15
+        let rushedWindows = windows.enumerated().filter { $0.element > rushedThreshold }
+        let rushedBand: Band = rushedWindows.isEmpty ? .good : (rushedWindows.count <= 1 ? .ok : .needsWork)
         metrics.append(Metric(name: "Rushed 30s windows", value: Double(rushedWindows.count)))
         findings += rushedWindows.map { index, windowWPM in
             Finding(start: Double(index) * 30, duration: 30,
@@ -104,7 +116,7 @@ struct SessionScorer {
         if let video, !video.faces.isEmpty {
             let facing = video.faces.filter { Self.isFacingCamera($0) }.count
             let eyeContact = Double(facing) / Double(video.faces.count) * 100
-            let eyeBand: Band = eyeContact > 70 ? .good : (eyeContact >= 50 ? .ok : .needsWork)
+            let eyeBand: Band = eyeContact > 80 ? .good : (eyeContact >= 65 ? .ok : .needsWork)
             confidenceBands.append(eyeBand)
             metrics.append(Metric(name: "Eye contact (%)", value: eyeContact))
 
@@ -112,7 +124,7 @@ struct SessionScorer {
                 Finding(start: start, duration: duration,
                         message: "Looked away for \(Int(duration)) s", kind: .lookAway)
             }
-            if eyeContact < 50 {
+            if eyeContact < 65 {
                 findings.append(Finding(start: 0, duration: video.duration,
                                         message: "Low eye contact overall (\(Int(eyeContact))%)", kind: .lowEyeContact))
             }
@@ -123,9 +135,9 @@ struct SessionScorer {
             let averageTilt = Self.average(video.postures.map { abs(Double($0.posture.shoulderTilt)) })
 
             let postureBand: Band
-            if swayPercent < 2 && averageTilt < 5 {
+            if swayPercent < 1.5 && averageTilt < 4 {
                 postureBand = .good
-            } else if swayPercent > 5 || averageTilt > 10 {
+            } else if swayPercent > 4 || averageTilt > 8 {
                 postureBand = .needsWork
             } else {
                 postureBand = .ok
@@ -137,14 +149,15 @@ struct SessionScorer {
             // (the score alone doesn't say what to fix). One whole-clip finding, like
             // low-eye-contact, since sway/tilt are aggregate over the session.
             if postureBand == .needsWork {
-                let message = swayPercent > 5 ? "Swaying / shifting a lot" : "Leaning to one side"
+                let message = swayPercent > 4 ? "Swaying / shifting a lot" : "Leaning to one side"
                 findings.append(Finding(start: 0, duration: video.duration, message: message, kind: .posture))
             }
         }
 
         let hedges = hedgeAnalyzer.findHedges(in: words)
         let hedgeRate = minutes > 0 ? Double(hedges.count) / minutes : 0
-        let hedgeBand: Band = hedgeRate < 1 ? .good : (hedgeRate < 2 ? .ok : .needsWork)
+        let hedgeBand: Band = tooLittleSpeech ? .needsWork
+            : (hedgeRate < 0.5 ? .good : (hedgeRate < 1.5 ? .ok : .needsWork))
         confidenceBands.append(hedgeBand)
         metrics.append(Metric(name: "Hedging (per min)", value: hedgeRate))
         findings += hedges.map {
@@ -153,21 +166,21 @@ struct SessionScorer {
         }
 
         let confidence = Self.average(confidenceBands.map(\.score))
-        print("confidence: \(confidence)")
 
         // MARK: Engaging
 
         let paceVariety = Self.standardDeviation(windows)
-        let varietyBand: Band = paceVariety >= 15 ? .good : (paceVariety >= 8 ? .ok : .needsWork)
+        let varietyBand: Band = paceVariety >= 18 ? .good : (paceVariety >= 10 ? .ok : .needsWork)
         metrics.append(Metric(name: "Pace variety (wpm SD)", value: paceVariety))
 
         let mattr = Self.mattr(words)
-        let mattrBand: Band = mattr > 0.72 ? .good : (mattr >= 0.65 ? .ok : .needsWork)
+        let mattrBand: Band = tooLittleSpeech ? .needsWork
+            : (mattr > 0.75 ? .good : (mattr >= 0.68 ? .ok : .needsWork))
         metrics.append(Metric(name: "Vocabulary (MATTR)", value: mattr))
 
         let repeatedPhrases = Self.repeatedTrigramPhrases(words)
         let repeats = repeatedPhrases.count
-        let repeatBand: Band = repeats == 0 ? .good : (repeats <= 2 ? .ok : .needsWork)
+        let repeatBand: Band = repeats == 0 ? .good : (repeats <= 1 ? .ok : .needsWork)
         metrics.append(Metric(name: "Repeated phrases", value: Double(repeats)))
         findings += repeatedPhrases.map {
             Finding(start: $0.start, duration: 0, message: "Repeated phrase: \"\($0.phrase)\" (×\($0.count))",
@@ -180,7 +193,7 @@ struct SessionScorer {
         // only inside spoken words). Skipped when there's no audio or under ~10 s of speech.
         if let volume,
            let loudnessVariation = VolumeReportBuilder.speakingLoudnessVariation(samples: volume, words: words) {
-            let volumeBand: Band = loudnessVariation >= 4.5 ? .good : (loudnessVariation >= 3 ? .ok : .needsWork)
+            let volumeBand: Band = loudnessVariation >= 5 ? .good : (loudnessVariation >= 3.5 ? .ok : .needsWork)
             engagingBands.append(volumeBand)
             metrics.append(Metric(name: "Volume variety (dB SD)", value: loudnessVariation))
         }
@@ -242,7 +255,7 @@ struct SessionScorer {
     private static func paceBand(wpm: Double, speechType: SpeechType) -> Band {
         let good = speechType.goodPace
         if good.contains(wpm) { return .good }
-        if wpm >= good.lowerBound - 20 && wpm <= good.upperBound + 20 { return .ok }
+        if wpm >= good.lowerBound - 10 && wpm <= good.upperBound + 10 { return .ok }
         return .needsWork
     }
 
