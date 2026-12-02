@@ -14,10 +14,6 @@ struct SessionAnalyzer {
         let transcript: Transcript
         let report: AnalysisReport   // scores + metrics + findings + summary
         let overall: Int
-        /// Length of the analyzed clip (the video's duration), so the UI shows the real
-        /// session length instead of guessing from the last transcribed word. Defaults
-        /// to 0 for callers that rebuild a Result without the media (stored/offline).
-        var duration: TimeInterval = 0
     }
 
     /// Coarse milestones reported via `onProgress`, so a loading bar can advance on
@@ -39,11 +35,9 @@ struct SessionAnalyzer {
         async let speechTask = SpeechPipeline().run(videoURL: videoURL)
         async let visualsTask = VideoPipeline().run(videoURL: videoURL)
 
-        let speech = try await speechTask
+        let transcript = try await speechTask.transcript
         let video = try? await visualsTask
-        return await scoreWithContent(transcript: speech.transcript, video: video,
-                                      volumeSamples: speech.volumeSamples,
-                                      speechType: speechType, onProgress: onProgress)
+        return await scoreWithContent(transcript: transcript, video: video, speechType: speechType, onProgress: onProgress)
     }
 
     /// Cache-aware variant: reuses the session's stored transcript when one exists,
@@ -66,16 +60,13 @@ struct SessionAnalyzer {
         async let visualsTask = VideoPipeline().run(videoURL: videoURL)
 
         let transcript: Transcript
-        var volumeSamples: [VolumeSample] = []
         if let cached = try? await transcriptStore.load(sessionID: sessionID, userID: userID) {
             transcript = cached
             lap("transcript (cache hit)")
             // No Deepgram pass means no audio from SpeechPipeline, so measure volume here.
             volumeSamples = await Self.volumeSamples(videoURL: videoURL) ?? []
         } else {
-            let speech = try await SpeechPipeline().run(videoURL: videoURL)
-            transcript = speech.transcript
-            volumeSamples = speech.volumeSamples
+            transcript = try await SpeechPipeline().run(videoURL: videoURL).transcript
             lap("transcript (live Deepgram)")
             // Best-effort cache; a write failure shouldn't fail the analysis.
             try? await transcriptStore.save(transcript, sessionID: sessionID, userID: userID)
@@ -83,9 +74,7 @@ struct SessionAnalyzer {
 
         let video = try? await visualsTask
         lap("video pipeline done (\(video?.frameCount ?? -1) frames)")
-        let result = await scoreWithContent(transcript: transcript, video: video,
-                                            volumeSamples: volumeSamples,
-                                            speechType: speechType, onProgress: onProgress)
+        let result = await scoreWithContent(transcript: transcript, video: video, speechType: speechType, onProgress: onProgress)
         lap("scoring + LLM done (total)")
         return result
     }
@@ -96,12 +85,10 @@ struct SessionAnalyzer {
     private func scoreWithContent(
         transcript: Transcript,
         video: VideoPipeline.Result?,
-        volumeSamples: [VolumeSample] = [],
         speechType: SpeechType,
         onProgress: @MainActor (Stage) -> Void = { _ in }
     ) async -> Result {
-        let base = score(transcript: transcript, video: video,
-                         volumeSamples: volumeSamples, speechType: speechType)
+        let base = score(transcript: transcript, video: video, speechType: speechType)
 
         onProgress(.scoring)
         let scores: SessionScores
@@ -129,14 +116,13 @@ struct SessionAnalyzer {
         onProgress(.finishing)
         report.summary = await SummaryGenerator().generate(from: report, overall: overall) ?? ""
 
-        return Result(transcript: base.transcript, report: report, overall: overall, duration: base.duration)
+        return Result(transcript: base.transcript, report: report, overall: overall)
     }
 
     /// Scores an already-decoded transcript (e.g. the offline fixture path).
     func score(
         transcript: Transcript,
         video: VideoPipeline.Result? = nil,
-        volumeSamples: [VolumeSample] = [],
         speechType: SpeechType
     ) -> Result {
         // Volume feeds the Engaging score's volume variety; an empty array leaves it out.
@@ -158,11 +144,10 @@ struct SessionAnalyzer {
         let report = AnalysisReport(
             scores: scoring.scores,
             summary: "",
-            metrics: metrics,
-            findings: findings
+            metrics: scoring.metrics,
+            findings: scoring.findings
         )
-        let duration = video?.duration ?? (transcript.words.last?.end ?? 0)
-        return Result(transcript: transcript, report: report, overall: scoring.overall, duration: duration)
+        return Result(transcript: transcript, report: report, overall: scoring.overall)
     }
 
     /// Loudness readings for the recording's audio, for the cache-hit path (a live

@@ -74,10 +74,9 @@ struct QuickStartView: View {
             PairingSetupView(initialPartner: partner.rawValue)
         }
         .navigationDestination(item: $openedSessionID) { id in
-            if let session = recentSessions?.first(where: { $0.id == id }) {
-                // Past session: load this user's stored scores (fast), not the live
-                // post-session flow that re-uploads/re-analyzes.
-                SavedSessionAnalysisView(session: session)
+            if let userID = auth.userID, let session = recentSessions?.first(where: { $0.id == id }) {
+                LiveSessionAnalysisView(session: session, userID: userID,
+                                        onFinish: { openedSessionID = nil })
             }
         }
         .task(id: auth.userID) { await loadRecentSessions() }

@@ -274,10 +274,6 @@ final class SessionReviewModel {
         }
         apply(result, speechType: speechType)
 
-        // Don't persist a no-speech analysis: its scores are meaningless defaults and
-        // would pollute Progress/Home/Drills and the saved-analysis screen.
-        guard !result.transcript.words.isEmpty else { return }
-
         // Persist the finished analysis onto the session so Progress, Home and Drills
         // (and the saved-analysis screen) can read it back. Best-effort: a write
         // failure shouldn't disrupt the already-shown results. Needs a real session
@@ -333,12 +329,6 @@ final class SessionReviewModel {
     }
 
     private func apply(_ result: SessionAnalyzer.Result, speechType: SpeechType) {
-        // No speech picked up → nothing to score. Show a clear message instead of fake
-        // "all good" scores (an empty transcript reads as no fillers/pauses = high marks).
-        guard !result.transcript.words.isEmpty else {
-            fail("We couldn't pick up any speech in this recording, so there's nothing to score. Check that your mic was on and try the session again.")
-            return
-        }
         progress?.advance(to: .done)
         transcript = result.transcript
         report = result.report

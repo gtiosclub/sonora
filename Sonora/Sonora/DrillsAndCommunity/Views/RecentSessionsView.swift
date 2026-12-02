@@ -33,9 +33,8 @@ struct RecentSessionsView: View {
             set: { if !$0 { selectedSession = nil } }
         )) {
             if let session = selectedSession {
-                // Past session: load this user's stored scores (fast), not the live
-                // post-session flow that re-uploads/re-analyzes.
-                SavedSessionAnalysisView(session: session)
+                LiveSessionAnalysisView(session: session, userID: userID,
+                                        onFinish: { selectedSession = nil })
             }
         }
         .task {

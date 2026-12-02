@@ -42,7 +42,7 @@ struct SessionHistoryView: View {
                     }
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .glassCard(cornerRadius: 16, tint: Color(hex: 0xFFF3D6))
+                    .glassCard(cornerRadius: 16)
                 case .loaded where sessions.isEmpty:
                     HStack(spacing: 14) {
                         Tuxley(mood: .wave)
@@ -54,13 +54,15 @@ struct SessionHistoryView: View {
                     }
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .glassCard(cornerRadius: 16, tint: Color(hex: 0xFFF3D6))
+                    .glassCard(cornerRadius: 16)
                 case .loaded:
-                    VStack(spacing: 12) {
-                        ForEach(sessions) { session in
-                            sessionCard(session)
+                    VStack(spacing: 0) {
+                        ForEach(Array(sessions.enumerated()), id: \.element.id) { index, session in
+                            if index > 0 { Divider().padding(.leading, 60) }
+                            sessionRow(session)
                         }
                     }
+                    .glassCard(cornerRadius: 16)
                 }
             }
             .padding(.horizontal, 20)
@@ -72,81 +74,81 @@ struct SessionHistoryView: View {
             get: { selectedSession != nil },
             set: { if !$0 { selectedSession = nil } }
         )) {
-            if let session = selectedSession {
-                // The saved-session screen loads this user's stored scores right away (no
-                // re-upload/re-analysis) and has its own back arrow — unlike the live
-                // post-session flow, which polls, downloads, and re-runs the pipeline.
-                SavedSessionAnalysisView(session: session,
-                                         opponentName: partnerNames[session.id])
+            if let session = selectedSession, let userID = auth.userID {
+                LiveSessionAnalysisView(session: session, userID: userID,
+                                        onFinish: { selectedSession = nil })
             }
         }
         .task { await load() }
         .refreshable { await load() }
     }
 
-    // MARK: - Card
+    // MARK: - Row
 
-    private func sessionCard(_ session: Session) -> some View {
-        Button {
-            selectedSession = session
-        } label: {
+    private func sessionRow(_ session: Session) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 12) {
-                        Tuxley(mood: TuxleyMood(score: session.overallScore(for: auth.userID) ?? 70))
-                            .padding(5)
-                            .frame(width: 44, height: 44)
-                            .background(HomeColor.background, in: Circle())
+                Tuxley(mood: TuxleyMood(score: session.overallScore(for: auth.userID) ?? 70))
+                    .padding(5)
+                    .frame(width: 44, height: 44)
+                    .background(HomeColor.background, in: Circle())
 
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 6) {
-                                Text(session.mode.homeTitle)
-                                    .font(.system(size: 15, weight: .semibold))
-                                    .foregroundStyle(HomeColor.text)
-                                if let outcome = session.debateOutcome(for: auth.userID) {
-                                    DebateOutcomeBadge(outcome: outcome)
-                                }
-                            }
-                            Text(session.detailText(for: auth.userID))
-                                .font(.caption)
-                                .foregroundStyle(HomeColor.inactive)
-                        }
-
-                        Spacer(minLength: 8)
-
-                        VStack(alignment: .trailing, spacing: 2) {
-                            Text(session.historyDayText)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(HomeColor.purple)
-                            Text(session.historyFullDate)
-                                .font(.caption2)
-                                .foregroundStyle(HomeColor.inactive)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(session.mode.homeTitle)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(HomeColor.text)
+                        if let outcome = session.debateOutcome(for: auth.userID) {
+                            DebateOutcomeBadge(outcome: outcome)
                         }
                     }
-
-                    if let line = partnerLine(for: session) {
-                        HStack(spacing: 5) {
-                            Image(systemName: session.mode == .debate ? "person.2.fill" : "person.fill")
-                                .font(.caption2)
-                                .foregroundStyle(HomeColor.purple)
-                            Text(line)
-                                .font(.caption)
-                                .foregroundStyle(HomeColor.inactive)
-                        }
-                        .padding(.leading, 56)
-                    }
+                    Text(session.detailText(for: auth.userID))
+                        .font(.caption)
+                        .foregroundStyle(HomeColor.inactive)
                 }
 
-                Image(systemName: "chevron.right")
-                    .font(.caption2.bold())
-                    .foregroundStyle(HomeColor.inactive)
+                Spacer(minLength: 8)
+
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(session.historyDayText)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(HomeColor.purple)
+                    Text(session.historyFullDate)
+                        .font(.caption2)
+                        .foregroundStyle(HomeColor.inactive)
+                }
             }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
+
+            if let line = partnerLine(for: session) {
+                HStack(spacing: 5) {
+                    Image(systemName: session.mode == .debate ? "person.2.fill" : "person.fill")
+                        .font(.caption2)
+                        .foregroundStyle(HomeColor.purple)
+                    Text(line)
+                        .font(.caption)
+                        .foregroundStyle(HomeColor.inactive)
+                }
+                .padding(.leading, 56)
+            }
+
+            HStack(spacing: 8) {
+                Button {
+                    selectedSession = session
+                } label: {
+                    Label("View Analysis", systemImage: "chart.bar.xaxis")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(HomeColor.purple)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(Color(hex: 0xEDEBF8), in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.leading, 56)
         }
-        .buttonStyle(.plain)
-        .glassCard(cornerRadius: 18, interactive: true)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .contentShape(Rectangle())
     }
 
     // MARK: - Helpers

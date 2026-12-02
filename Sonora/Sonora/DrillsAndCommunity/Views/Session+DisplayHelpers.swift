@@ -13,7 +13,6 @@ extension Session.Mode {
         case .speech: return "Speech"
         }
     }
-
 }
 
 extension Session {

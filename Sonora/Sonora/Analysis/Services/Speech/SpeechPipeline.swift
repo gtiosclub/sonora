@@ -11,12 +11,10 @@ struct SpeechPipeline {
         case analyzing = "Analyzing…"
     }
 
-    /// The transcript plus the report built from it, and the raw per-window volume
-    /// samples (used by the scorer to flag quiet-while-speaking stretches).
+    /// The transcript plus the report built from it.
     struct Result {
         let transcript: Transcript
         let report: AnalysisReport
-        var volumeSamples: [VolumeSample] = []
     }
 
     /// Takes a video, runs it through every speech service, and returns both the
@@ -40,15 +38,13 @@ struct SpeechPipeline {
             try? FileManager.default.removeItem(at: audioURL)
             throw error
         }
-        // Measure volume off the same extracted audio before it's deleted (best-effort).
-        let volumeSamples = (try? VolumeAnalyzer().analyze(audioURL: audioURL)) ?? []
         try? FileManager.default.removeItem(at: audioURL)
 
         // 3. Turn the raw JSON into a Transcript, then build the report.
         onProgress(.analyzing)
         let transcript = try DeepgramDecoder().decode(data)
         let report = SpeechReportBuilder().buildReport(from: transcript)
-        return Result(transcript: transcript, report: report, volumeSamples: volumeSamples)
+        return Result(transcript: transcript, report: report)
     }
 
     /// Convenience that returns just the report. Existing callers rely on this.

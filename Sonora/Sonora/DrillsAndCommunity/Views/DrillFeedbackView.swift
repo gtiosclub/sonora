@@ -26,8 +26,6 @@ struct DrillFeedback: Identifiable, Hashable {
     let xp: Int
     let streak: Int
     let dailyGoalMet: Bool
-    /// AI coaching summary, shown as written feedback. Empty = nothing to show.
-    var summary: String = ""
 }
 
 /// One row in the skill breakdown.
@@ -73,8 +71,7 @@ extension DrillFeedback {
             skills: skills,
             xp: xp,
             streak: streak,
-            dailyGoalMet: dailyGoalMet,
-            summary: scored ? drill.summary : ""
+            dailyGoalMet: dailyGoalMet
         )
     }
 
@@ -100,23 +97,18 @@ struct DrillFeedbackView: View {
     var onBackToLibrary: () -> Void = {}
 
     @Environment(\.dismiss) private var dismiss
-    /// Collapses a long coaching summary to a few lines until the reader expands it.
-    @State private var summaryExpanded = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 FeedbackHeader(
-                    title: "Drill Feedback",
+                    title: "Drill feedback",
                     subtitle: "\(feedback.drillTitle) · \(feedback.duration)",
                     backTitle: "Drill",
                     mascotAsset: "TuxleyHappy"
                 )
                 DrillScoreCard(feedback: feedback)
-                section("Skill Breakdown") { DrillSkillBreakdown(skills: feedback.skills) }
-                if !feedback.summary.isEmpty {
-                    section("Feedback") { feedbackSummaryCard }
-                }
+                section("Skill breakdown") { DrillSkillBreakdown(skills: feedback.skills) }
                 section("Rewards") { rewardsRow }
             }
             .padding(.horizontal, 24)
@@ -127,35 +119,6 @@ struct DrillFeedbackView: View {
         .toolbar(.hidden, for: .navigationBar)
         .safeAreaInset(edge: .bottom) { actionBar }
     }
-
-    // MARK: Feedback summary
-
-    private var feedbackSummaryCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(feedback.summary)
-                .font(.system(size: 14))
-                .foregroundStyle(FeedbackColor.plum)
-                .fixedSize(horizontal: false, vertical: true)
-                .lineLimit(summaryExpanded ? nil : 4)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            if isSummaryLong {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.2)) { summaryExpanded.toggle() }
-                } label: {
-                    Text(summaryExpanded ? "Show less" : "Read more")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(FeedbackColor.orange)
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint(summaryExpanded ? "Collapses the feedback" : "Shows the full feedback")
-            }
-        }
-        .feedbackCard()
-    }
-
-    /// Only long summaries get a Read more / Show less toggle.
-    private var isSummaryLong: Bool { feedback.summary.count > 220 }
 
     // MARK: Rewards
 
@@ -240,7 +203,7 @@ struct DrillScoreCard: View {
     private var overallCard: some View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(feedback.focusSkill.map { "\($0) Score" } ?? "Drill Score")
+                Text(feedback.focusSkill.map { "\($0) score" } ?? "Drill score")
                     .font(.system(size: 18, weight: .semibold))
                 Text(comparisonText)
                     .font(.system(size: 12))

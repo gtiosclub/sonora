@@ -480,7 +480,6 @@ final class DrillRecordingModel {
                 sourceSession: request.sourceSession,
                 duration: recording.seconds,
                 transcript: words.map(\.text).joined(separator: " "),
-                summary: result.report.summary,
                 results: Self.resultsText(scores, overall: result.overall, summary: result.report.summary),
                 skillScore: skillScore,
                 scores: scores,

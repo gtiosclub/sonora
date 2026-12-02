@@ -25,11 +25,6 @@ final class PlaybackController {
 
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var loadedURL: URL?
-    /// True while a precise seek is in flight. The periodic observer reports the player's
-    /// *old* position until the seek lands, so we hold `currentTime` at the seek target
-    /// while this is set — otherwise the transcript highlight flickers back and forth
-    /// between the old line and the tapped line until the seek completes.
-    @ObservationIgnored private var isSeeking = false
 
     static let rates: [Float] = [1, 1.25, 1.5, 2, 0.75]
 
@@ -49,11 +44,7 @@ final class PlaybackController {
         ) { [weak self] time in
             MainActor.assumeIsolated {
                 guard let self, let player = self.player else { return }
-                // While a seek is resolving the player still reports its old time; keep the
-                // optimistic target set in `seek(to:)` so the highlight doesn't bounce.
-                if !self.isSeeking {
-                    self.currentTime = time.seconds.isFinite ? time.seconds : 0
-                }
+                self.currentTime = time.seconds.isFinite ? time.seconds : 0
                 self.isPlaying = player.timeControlStatus != .paused
             }
         }
@@ -82,17 +73,11 @@ final class PlaybackController {
         guard let player else { return }
         let clamped = max(0, duration > 0 ? min(seconds, duration) : seconds)
         currentTime = clamped
-        isSeeking = true
+        player.seek(to: CMTime(seconds: clamped, preferredTimescale: 600),
+                    toleranceBefore: .zero, toleranceAfter: .zero)
         if play {
             player.playImmediately(atRate: rate)
             isPlaying = true
-        }
-        player.seek(to: CMTime(seconds: clamped, preferredTimescale: 600),
-                    toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
-            // A newer seek cancels this one (finished == false); only the final seek clears
-            // the flag, so `currentTime` is held at the target until the player catches up.
-            guard finished, let self else { return }
-            Task { @MainActor in self.isSeeking = false }
         }
     }
 
@@ -121,7 +106,6 @@ final class PlaybackController {
         currentTime = 0
         duration = 0
         isPlaying = false
-        isSeeking = false
     }
 }
 
@@ -250,7 +234,7 @@ struct FeedbackVideoCard: View {
                     .frame(width: width, height: 3)
                     .offset(y: trackY - 1.5)
                 Capsule()
-                    .fill(FeedbackColor.plum)
+                    .fill(FeedbackColor.lavender)
                     .frame(width: width * progress, height: 3)
                     .offset(y: trackY - 1.5)
 

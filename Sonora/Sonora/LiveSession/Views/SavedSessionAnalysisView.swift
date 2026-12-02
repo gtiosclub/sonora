@@ -33,9 +33,7 @@ struct SavedSessionAnalysisView: View {
                     transcript: model.transcript,
                     report: model.report,
                     videoURL: model.videoURL,
-                    actions: AnyView(actionButtons(overall: feedback.overallScore)),
-                    sessionID: session.id,
-                    userID: auth.userID
+                    actions: AnyView(actionButtons(overall: feedback.overallScore))
                 )
             } else {
                 statusScreen
@@ -292,11 +290,6 @@ final class SavedSessionAnalysisModel {
         do {
             let result = try await SessionAnalyzer()
                 .analyze(videoURL: video, speechType: speechType, sessionID: session.id, userID: cacheUserID)
-            // No speech → nothing to score; don't show/save fake default scores.
-            guard !result.transcript.words.isEmpty else {
-                phase = .noAnalysis
-                return
-            }
             show(result, session: session, pastOveralls: pastOveralls)
             await SessionReviewModel.persist(result.report, sessionID: session.id, userID: userID,
                                              perUser: cacheUserID != nil)
@@ -379,7 +372,6 @@ extension SessionFeedback {
             momentCount: momentCount,
             recentScores: recentScores,
             progressChange: progressChange,
-            summary: summary,
             isLoading: isLoading
         )
     }
