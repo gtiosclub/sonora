@@ -39,7 +39,22 @@ struct VolumeReportBuilder {
         chunkSeconds: TimeInterval = 1,
         minimumChunks: Int = 10
     ) -> Double? {
-        guard !samples.isEmpty, !words.isEmpty, chunkSeconds > 0 else { return nil }
+        let chunks = speechChunkDecibels(samples: samples, words: words,
+                                         chunkSeconds: chunkSeconds, minimumSamples: 4)
+        guard chunks.count >= minimumChunks else { return nil }
+        return statistics(of: chunks.map(\.decibels)).stdDev
+    }
+
+    /// Loudness (dB) of each `chunkSeconds` stretch, counting only analyzer windows that
+    /// start inside a spoken word. Stretches with fewer than `minimumSamples` spoken
+    /// windows are skipped (too little speech to measure). Sorted by chunk index.
+    static func speechChunkDecibels(
+        samples: [VolumeSample],
+        words: [TranscriptWord],
+        chunkSeconds: TimeInterval,
+        minimumSamples: Int
+    ) -> [(index: Int, decibels: Double)] {
+        guard !samples.isEmpty, !words.isEmpty, chunkSeconds > 0 else { return [] }
 
         // Keep only analyzer windows that start inside a spoken word. Both lists are in
         // time order, so one pass with a moving word index is enough.
@@ -59,15 +74,67 @@ struct VolumeReportBuilder {
             counts[chunk, default: 0] += 1
         }
 
-        // Skip stretches with only a sliver of speech (under ~0.1 s): too little to measure.
-        let usable = counts.filter { $0.value >= 4 }
-        guard usable.count >= minimumChunks else { return nil }
+        return counts
+            .filter { $0.value >= minimumSamples }
+            .map { index, count in
+                let rms = (sumOfSquares[index, default: 0] / Double(count)).squareRoot()
+                return (index, 20 * log10(max(rms, 1e-6)))   // floor avoids log(0) on digital silence
+            }
+            .sorted { $0.index < $1.index }
+    }
 
-        let decibels = usable.map { index, count in
-            let rms = (sumOfSquares[index, default: 0] / Double(count)).squareRoot()
-            return 20 * log10(max(rms, 1e-6))   // floor avoids log(0) on digital silence
+    // MARK: - Volume drops
+
+    /// How far below the speaker's typical speaking loudness counts as a drop.
+    static let dropDecibels: Double = 10
+    /// A drop has to last at least this long, while speaking, to be flagged.
+    static let minimumDropSeconds: TimeInterval = 1.5
+    /// Resolution of the drop check.
+    static let dropChunkSeconds: TimeInterval = 0.5
+
+    /// Stretches where the speaker got clearly quieter *while talking*, compared with
+    /// their own usual speaking level (the median), not a fixed loudness. A fixed level
+    /// flagged nearly every session, because normal speech on a phone mic or a call
+    /// recording often sits below it, and the quiet edges of words tripped it too.
+    static func volumeDrops(samples: [VolumeSample], words: [TranscriptWord]) -> [LowVolumeRun] {
+        guard samples.count > 1 else { return [] }
+        // Analyzer window length depends on the sample rate, so require speech to cover
+        // ~40% of a stretch rather than a fixed number of windows.
+        let interval = (samples[samples.count - 1].timestamp - samples[0].timestamp) / Double(samples.count - 1)
+        guard interval > 0 else { return [] }
+        let minimumSamples = max(2, Int((0.4 * dropChunkSeconds / interval).rounded(.up)))
+
+        let chunks = speechChunkDecibels(samples: samples, words: words,
+                                         chunkSeconds: dropChunkSeconds, minimumSamples: minimumSamples)
+        // Need ~10 s of speech to know what "usual" sounds like.
+        guard chunks.count >= 20 else { return [] }
+
+        let levels = chunks.map(\.decibels).sorted()
+        let cutoff = levels[levels.count / 2] - dropDecibels
+
+        var runs: [LowVolumeRun] = []
+        var runFirst: Int?
+        var runLast = 0
+        func closeRun() {
+            guard let first = runFirst else { return }
+            let duration = Double(runLast - first + 1) * dropChunkSeconds
+            if duration >= minimumDropSeconds {
+                runs.append(LowVolumeRun(start: Double(first) * dropChunkSeconds, duration: duration))
+            }
+            runFirst = nil
         }
-        return statistics(of: decibels).stdDev
+        for chunk in chunks {
+            if chunk.decibels < cutoff {
+                // Only back-to-back stretches of speech form one drop.
+                if let _ = runFirst, chunk.index != runLast + 1 { closeRun() }
+                if runFirst == nil { runFirst = chunk.index }
+                runLast = chunk.index
+            } else {
+                closeRun()
+            }
+        }
+        closeRun()
+        return runs
     }
 
     static func lowVolumeRuns(in samples: [VolumeSample]) -> [LowVolumeRun] {
@@ -99,9 +166,9 @@ struct VolumeReportBuilder {
         closeRun(endingBefore: samples.count)
         return runs
     }
-    /// Low-volume runs that overlap spoken words — i.e. the person was quiet *while
-    /// speaking*, not just silent between sentences (RMS is near zero in any pause, so
-    /// without this filter every natural pause would be flagged as "volume dropped").
+    /// Volume metrics plus a finding for each real drop while speaking (see `volumeDrops`).
+    /// Pauses between words and sentences are never counted, since only audio inside
+    /// spoken words is measured.
     static func speechOverlappingReport(
         samples: [VolumeSample], words: [TranscriptWord]
     ) -> (metrics: [Metric], findings: [Finding]) {
@@ -111,11 +178,7 @@ struct VolumeReportBuilder {
             Metric(name: "Average volume", value: mean),
             Metric(name: "Volume variation", value: stdDev),
         ]
-        let findings = lowVolumeRuns(in: samples)
-            .filter { run in
-                let lo = run.start, hi = run.start + run.duration
-                return words.contains { $0.start < hi && $0.end > lo }
-            }
+        let findings = volumeDrops(samples: samples, words: words)
             .map { Finding(start: $0.start, duration: $0.duration,
                            message: "Volume dropped while speaking", kind: .volume) }
         return (metrics, findings)
