@@ -63,6 +63,8 @@ struct SessionAnalyzer {
         if let cached = try? await transcriptStore.load(sessionID: sessionID, userID: userID) {
             transcript = cached
             lap("transcript (cache hit)")
+            // No Deepgram pass means no audio from SpeechPipeline, so measure volume here.
+            volumeSamples = await Self.volumeSamples(videoURL: videoURL) ?? []
         } else {
             transcript = try await SpeechPipeline().run(videoURL: videoURL).transcript
             lap("transcript (live Deepgram)")
@@ -123,7 +125,22 @@ struct SessionAnalyzer {
         video: VideoPipeline.Result? = nil,
         speechType: SpeechType
     ) -> Result {
-        let scoring = SessionScorer().score(transcript: transcript, video: video, speechType: speechType)
+        // Volume feeds the Engaging score's volume variety; an empty array leaves it out.
+        let scoring = SessionScorer().score(transcript: transcript, video: video,
+                                            volume: volumeSamples.isEmpty ? nil : volumeSamples,
+                                            speechType: speechType)
+
+        var metrics = scoring.metrics
+        var findings = scoring.findings
+        // Volume findings: only quiet-while-speaking stretches (so natural pauses aren't
+        // flagged). Skipped when there are no samples (cache hit / offline fixture path).
+        if !volumeSamples.isEmpty {
+            let volume = VolumeReportBuilder.speechOverlappingReport(
+                samples: volumeSamples, words: transcript.words)
+            metrics += volume.metrics
+            findings = (findings + volume.findings).sorted { $0.start < $1.start }
+        }
+
         let report = AnalysisReport(
             scores: scoring.scores,
             summary: "",
@@ -131,5 +148,18 @@ struct SessionAnalyzer {
             findings: scoring.findings
         )
         return Result(transcript: transcript, report: report, overall: scoring.overall)
+    }
+
+    /// Loudness readings for the recording's audio, for the cache-hit path (a live
+    /// transcription gets them from `SpeechPipeline` instead). Best-effort like the video
+    /// pipeline: if the audio can't be extracted or read, this returns nil and the
+    /// volume metrics/findings are simply left out.
+    private static func volumeSamples(videoURL: URL) async -> [VolumeSample]? {
+        guard let audioURL = try? await AudioExtractor.extractAudio(from: videoURL) else { return nil }
+        defer { try? FileManager.default.removeItem(at: audioURL) }
+        // Decoding the whole clip is blocking work, so keep it off the main actor.
+        return try? await Task.detached(priority: .userInitiated) {
+            try VolumeAnalyzer().analyze(audioURL: audioURL)
+        }.value
     }
 }
