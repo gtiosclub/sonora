@@ -211,8 +211,8 @@ struct PairingSetupView: View {
                     }
 
                 case .active(let session):
-                    if session.opponentType == .ai && session.mode == .debate {
-                        AIDebateSessionView(session: session) {
+                    if session.opponentType == .ai {
+                        AISessionView(session: session) {
                             router.path.removeAll()
                             dismiss()
                         }

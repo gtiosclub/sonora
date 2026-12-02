@@ -1,18 +1,19 @@
 //
-//  AIDebateSessionView.swift
+//  AISessionView.swift
 //  Sonora
 //
 
-//  A debate against an AI persona. Pick an opponent, then debate it by voice
-//  through the same rounds as a live debate. Your side is recorded and analyzed
-//  like any other session when it ends. Layout follows the "AI Live Session"
-//  Figma frames.
+//  A session against an AI persona: a debate (it argues the other side), an
+//  interview (it interviews you), or public speaking (it's your audience, then asks
+//  questions). Pick a persona, then talk to it by voice through the rounds in
+//  `SessionStructure.aiTurns(for:)`. Your side is recorded and analyzed like any
+//  other session when it ends. Layout follows the "AI Live Session" Figma frames.
 //
 
 import SwiftUI
 import FirebaseFirestore
 
-private enum AIDebateColor {
+private enum AISessionColor {
     static let background = Color(hex: 0xF2F1EC)
     static let stage = Color(hex: 0xF5F6F5)
     static let timer = Color(hex: 0x8A9A4B)
@@ -23,7 +24,7 @@ private enum AIDebateColor {
     static let border = Color(hex: 0xBDB9E0)
 }
 
-struct AIDebateSessionView: View {
+struct AISessionView: View {
     let session: Session
     /// Called after the feedback is reviewed, to close the whole flow back to Home.
     /// Without it the screen just pops itself.
@@ -32,9 +33,9 @@ struct AIDebateSessionView: View {
     @Environment(AuthManager.self) private var auth
     @Environment(\.dismiss) private var dismiss
 
-    @State private var model = AIOpponentViewModel()
-    @State private var recorder = AIDebateRecorder()
-    @State private var persona: Persona = Persona.debateOpponents[0]
+    @State private var model: AIOpponentViewModel
+    @State private var recorder = AISessionRecorder()
+    @State private var persona: Persona
     @State private var hasStarted = false
     @State private var isEnding = false
     @State private var showAnalysis = false
@@ -54,12 +55,22 @@ struct AIDebateSessionView: View {
         return Date().timeIntervalSince(startedAt) >= Self.minimumSeconds
     }
 
+    init(session: Session, onExit: (() -> Void)? = nil) {
+        self.session = session
+        self.onExit = onExit
+        _model = State(initialValue: AIOpponentViewModel(mode: session.mode))
+        _persona = State(initialValue: Persona.aiPartners(for: session.mode)[0])
+    }
+
     private var topic: DebateTopic {
         DebateTopic.allCases.first { $0.question == session.prompt } ?? .aiInEducation
     }
 
+    /// What each mode calls things on screen.
+    private var copy: ModeCopy { ModeCopy(mode: session.mode, topic: topic) }
+
     var body: some View {
-        AppLayout(backgroundColor: AIDebateColor.background) {
+        AppLayout(backgroundColor: AISessionColor.background) {
             if isEnding {
                 VStack {
                     Spacer()
@@ -73,7 +84,7 @@ struct AIDebateSessionView: View {
                 lobby
             }
         }
-        .navigationTitle(hasStarted ? "" : "AI Debate")
+        .navigationTitle(hasStarted ? "" : copy.navigationTitle)
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
         .toolbar {
@@ -117,7 +128,7 @@ struct AIDebateSessionView: View {
             if case .failed(let message) = status {
                 notice = hasStarted && model.turnIndex > 0
                     ? "Lost the connection to \(persona.name). \(message)"
-                    : "Couldn't connect to the AI opponent. \(message)"
+                    : "Couldn't connect to your AI partner. \(message)"
             }
         }
         // Silence the recording while the AI talks (with a short tail for the
@@ -159,34 +170,32 @@ struct AIDebateSessionView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("DEBATE")
+                        Text(copy.kicker)
                             .font(.caption.weight(.semibold))
                             .tracking(0.6)
                             .foregroundStyle(HomeColor.inactive)
-                        Text(topic.question)
+                        Text(copy.headline)
                             .font(.system(size: 28, weight: .bold))
                             .foregroundStyle(HomeColor.text)
                             .fixedSize(horizontal: false, vertical: true)
                         HStack(spacing: 8) {
-                            chip("\(SessionStructure.totalMinutes(for: .debate)) min")
-                            chip("\(model.turns.count) rounds")
-                            chip("You argue yes")
+                            chip("\(totalMinutes) min")
+                            chip(model.turns.count == 1 ? "1 round" : "\(model.turns.count) rounds")
+                            chip(copy.roleChip)
                         }
                     }
 
-                    sectionTitle("Choose your opponent")
+                    sectionTitle("Choose your \(copy.partnerNoun)")
                     VStack(spacing: 10) {
-                        ForEach(Persona.debateOpponents) { option in
+                        ForEach(Persona.aiPartners(for: session.mode)) { option in
                             personaCard(option)
                         }
                     }
 
                     sectionTitle("How it works")
                     VStack(alignment: .leading, spacing: 14) {
-                        step(1, "Pick your opponent",
-                             "Each one argues differently. Tuxley takes the side against you.")
-                        step(2, "Debate out loud",
-                             "Timed speeches, cross-examinations, and rebuttals. Tap \"I'm done\" to move on early.")
+                        step(1, "Pick your \(copy.partnerNoun)", copy.pickStep)
+                        step(2, copy.talkStepTitle, copy.talkStep)
                         step(3, "Review your feedback",
                              "See how clear and confident you sounded, plus your filler words and pace.")
                     }
@@ -200,7 +209,7 @@ struct AIDebateSessionView: View {
             Button {
                 Task { await start() }
             } label: {
-                Text("Start debate")
+                Text(copy.startButton)
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
@@ -216,7 +225,7 @@ struct AIDebateSessionView: View {
             .font(.footnote)
             .foregroundStyle(HomeColor.text)
             .padding(.horizontal, 12).padding(.vertical, 6)
-            .overlay(Capsule().stroke(AIDebateColor.border, lineWidth: 1))
+            .overlay(Capsule().stroke(AISessionColor.border, lineWidth: 1))
     }
 
     private func sectionTitle(_ text: String) -> some View {
@@ -264,7 +273,7 @@ struct AIDebateSessionView: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.white, in: RoundedRectangle(cornerRadius: 20))
-        .overlay(RoundedRectangle(cornerRadius: 20).stroke(AIDebateColor.border, lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(AISessionColor.border, lineWidth: 1))
     }
 
     private func personaCard(_ option: Persona) -> some View {
@@ -288,14 +297,14 @@ struct AIDebateSessionView: View {
                 Spacer()
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
-                    .foregroundStyle(selected ? HomeColor.purple : AIDebateColor.border)
+                    .foregroundStyle(selected ? HomeColor.purple : AISessionColor.border)
             }
             .padding(12)
-            .background(selected ? AIDebateColor.prompt.opacity(0.35) : Color.white,
+            .background(selected ? AISessionColor.prompt.opacity(0.35) : Color.white,
                         in: RoundedRectangle(cornerRadius: 16))
             .overlay {
                 RoundedRectangle(cornerRadius: 16)
-                    .stroke(selected ? HomeColor.purple : AIDebateColor.border, lineWidth: selected ? 1.5 : 1)
+                    .stroke(selected ? HomeColor.purple : AISessionColor.border, lineWidth: selected ? 1.5 : 1)
             }
         }
         .buttonStyle(.plain)
@@ -331,7 +340,7 @@ struct AIDebateSessionView: View {
                 .foregroundStyle(.white)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
-                .background(remaining <= 30 ? AIDebateColor.endCall : AIDebateColor.timer, in: Capsule())
+                .background(remaining <= 30 ? AISessionColor.endCall : AISessionColor.timer, in: Capsule())
         }
     }
 
@@ -352,14 +361,14 @@ struct AIDebateSessionView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             .frame(maxWidth: .infinity)
             .frame(height: 290)
-            .background(AIDebateColor.stage)
-            .overlay(RoundedRectangle(cornerRadius: 24).stroke(AIDebateColor.border, lineWidth: 1.5))
+            .background(AISessionColor.stage)
+            .overlay(RoundedRectangle(cornerRadius: 24).stroke(AISessionColor.border, lineWidth: 1.5))
             .clipShape(RoundedRectangle(cornerRadius: 24))
 
             selfView
                 .frame(width: 110, height: 90)
                 .clipShape(RoundedRectangle(cornerRadius: 16))
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(AIDebateColor.border, lineWidth: 1.5))
+                .overlay(RoundedRectangle(cornerRadius: 16).stroke(AISessionColor.border, lineWidth: 1.5))
                 .padding(12)
         }
     }
@@ -373,7 +382,7 @@ struct AIDebateSessionView: View {
                 .font(.title2)
                 .foregroundStyle(HomeColor.text)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(AIDebateColor.stage)
+                .background(AISessionColor.stage)
         }
     }
 
@@ -388,7 +397,7 @@ struct AIDebateSessionView: View {
         return VStack(alignment: .leading, spacing: 6) {
             Text("Prompt")
                 .font(.system(size: 18, weight: .bold))
-            Text(topic.question)
+            Text(copy.prompt)
                 .font(.system(size: 16))
             Divider().overlay(HomeColor.text.opacity(0.2)).padding(.vertical, 2)
             Text(mine ? "Your turn" : "\(persona.name)'s turn")
@@ -399,25 +408,25 @@ struct AIDebateSessionView: View {
         .foregroundStyle(HomeColor.text)
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(AIDebateColor.prompt, in: RoundedRectangle(cornerRadius: 20))
+        .background(AISessionColor.prompt, in: RoundedRectangle(cornerRadius: 20))
     }
 
     private var controls: some View {
         HStack(spacing: 28) {
             circleButton(model.isMuted ? "mic.slash.fill" : "mic.fill",
-                         fill: model.isMuted ? AIDebateColor.camera : AIDebateColor.mic,
+                         fill: model.isMuted ? AISessionColor.camera : AISessionColor.mic,
                          tint: model.isMuted ? HomeColor.text : .white,
                          label: model.isMuted ? "Unmute" : "Mute") {
                 model.toggleMute()
             }
             circleButton(cameraOff ? "video.slash.fill" : "camera.fill",
-                         fill: AIDebateColor.camera,
+                         fill: AISessionColor.camera,
                          tint: HomeColor.text,
                          label: cameraOff ? "Turn camera on" : "Turn camera off") {
                 cameraOff.toggle()
                 recorder.cameraOff = cameraOff
             }
-            circleButton("phone.down.fill", fill: AIDebateColor.endCall, tint: .white, label: "End session") {
+            circleButton("phone.down.fill", fill: AISessionColor.endCall, tint: .white, label: "End session") {
                 confirmLeave = true
             }
         }
@@ -438,7 +447,7 @@ struct AIDebateSessionView: View {
 
     private var turnButton: some View {
         let last = model.turnIndex == model.turns.count - 1
-        let title = model.isAITurn ? "Skip to next round" : (last ? "Finish debate" : "I'm done · Next round")
+        let title = model.isAITurn ? "Skip to next round" : (last ? copy.finishButton : "I'm done · Next round")
         return Button(title) { model.advance(from: model.turnIndex) }
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(HomeColor.purple)
@@ -469,7 +478,7 @@ struct AIDebateSessionView: View {
             "aIOpponent": ["id": persona.id, "name": persona.name, "persona": persona.summary],
         ])
 
-        await model.start(persona: persona, topic: topic, aiSide: "con")
+        await model.start(persona: persona, topic: session.mode == .debate ? topic : nil)
         // Record after WebRTC has set up the audio session, so the capture shares it.
         if model.status == .live { recorder.startRecording() }
     }
@@ -497,6 +506,7 @@ struct AIDebateSessionView: View {
         }
 
         let sessionID = session.id
+        let mode = session.mode
         // Keep what was said by both sides with the session (the analysis only sees your clip).
         try? await Firestore.firestore().collection("Sessions").document(sessionID)
             .updateData(["aiDebateTranscript": model.transcriptRecords])
@@ -504,7 +514,7 @@ struct AIDebateSessionView: View {
         let me = userID
         Task.detached {
             await RecordingFinisher.finish(files: RecordedFiles(local: file), sessionID: sessionID,
-                                           myID: me, opponentID: nil, mode: .debate)
+                                           myID: me, opponentID: nil, mode: mode)
         }
         showAnalysis = true
     }
@@ -516,5 +526,66 @@ struct AIDebateSessionView: View {
         try? await Firestore.firestore().collection("Sessions").document(session.id)
             .updateData(["status": Session.Status.deleted.rawValue])
         dismiss()
+    }
+
+    private var totalMinutes: Int {
+        Int((model.turns.reduce(0) { $0 + $1.duration } / 60).rounded())
+    }
+}
+
+// MARK: - Per-mode text
+
+private struct ModeCopy {
+    let navigationTitle: String
+    let kicker: String
+    let headline: String
+    let prompt: String
+    let roleChip: String
+    let partnerNoun: String
+    let pickStep: String
+    let talkStepTitle: String
+    let talkStep: String
+    let startButton: String
+    let finishButton: String
+
+    init(mode: Session.Mode, topic: DebateTopic) {
+        switch mode {
+        case .debate:
+            navigationTitle = "AI Debate"
+            kicker = "DEBATE"
+            headline = topic.question
+            prompt = topic.question
+            roleChip = "You argue yes"
+            partnerNoun = "opponent"
+            pickStep = "Each one argues differently. Tuxley takes the side against you."
+            talkStepTitle = "Debate out loud"
+            talkStep = "Timed speeches, cross-examinations, and rebuttals. Tap \"I'm done\" to move on early."
+            startButton = "Start debate"
+            finishButton = "Finish debate"
+        case .interview:
+            navigationTitle = "AI Interview"
+            kicker = "INTERVIEW"
+            headline = "Mock job interview"
+            prompt = "Answer Tuxley's questions like it's the real interview. Use specific examples."
+            roleChip = "You answer"
+            partnerNoun = "interviewer"
+            pickStep = "Each one interviews differently, from friendly to tough."
+            talkStepTitle = "Answer out loud"
+            talkStep = "Tuxley asks one question at a time and follows up on vague answers."
+            startButton = "Start interview"
+            finishButton = "Finish interview"
+        case .speech:
+            navigationTitle = "AI Audience"
+            kicker = "PUBLIC SPEAKING"
+            headline = "Give a speech to Tuxley"
+            prompt = "Speak on any topic you like. Tuxley listens, then asks you questions about it."
+            roleChip = "You speak"
+            partnerNoun = "audience"
+            pickStep = "Each one asks different kinds of questions after your speech."
+            talkStepTitle = "Give your speech"
+            talkStep = "Tuxley listens quietly. Tap \"I'm done\" when you finish, then answer its questions."
+            startButton = "Start speech"
+            finishButton = "Finish session"
+        }
     }
 }
