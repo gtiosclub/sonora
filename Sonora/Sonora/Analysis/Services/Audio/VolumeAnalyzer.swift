@@ -1,7 +1,7 @@
 import AVFoundation
 import Accelerate
 
-struct VolumeSample {
+nonisolated struct VolumeSample: Sendable {
     let timestamp: TimeInterval
     let rms: Double
 }
@@ -11,7 +11,9 @@ enum VolumeAnalyzerError: Error {
     case missingChannelData
 }
 
-struct VolumeAnalyzer {
+/// Measures loudness (RMS) in short windows (1024 frames, ~23 ms at 44.1 kHz).
+/// `nonisolated` so `SessionAnalyzer` can decode the audio off the main actor.
+nonisolated struct VolumeAnalyzer {
     let windowSize: AVAudioFrameCount
 
     init(windowSize: AVAudioFrameCount = 1024) {

@@ -320,6 +320,13 @@ struct ProfileBody<Action: View>: View {
                     .font(.system(size: 28, weight: .bold, design: .rounded))
                     .foregroundStyle(ProfilePalette.deepPlum)
                     .padding(.top, 6)
+                if !data.bio.isEmpty {
+                    Text(data.bio)
+                        .font(.system(size: 15))
+                        .foregroundStyle(ProfilePalette.secondaryText)
+                        .multilineTextAlignment(.center)
+                        .lineSpacing(3)
+                }
             }
 
             HStack(spacing: 0) {
@@ -333,12 +340,8 @@ struct ProfileBody<Action: View>: View {
             ProfileStatsCard(stats: [
                 .init(icon: "figure.run", label: "Drills", value: data.drills, action: onDrillsTapped),
                 .init(icon: "mic", label: "Sessions", value: data.sessions, action: onSessionsTapped),
-                .init(icon: "clock", label: "Speaking Time", value: data.speakingTime),
+                .init(icon: "star.fill", label: "XP", value: data.xpProgress),
             ])
-
-            if !data.bio.isEmpty || onEditBio != nil {
-                ProfileBioCard(bio: data.bio, onAdd: onEditBio)
-            }
 
             if let onViewProgress {
                 SpeakingProgressCard(action: onViewProgress)

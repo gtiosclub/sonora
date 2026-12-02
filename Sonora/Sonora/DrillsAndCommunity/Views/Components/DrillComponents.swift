@@ -83,7 +83,7 @@ struct ResponseModePicker: View {
     }
 }
 
-/// Segmented toggle styled like the tab bar: beige track, white selected segment.
+/// Segmented toggle styled like a pill: beige track, white selected segment.
 struct ThemedSegmentedPicker<Option: Hashable, LabelView: View>: View {
     let options: [Option]
     @Binding var selection: Option
@@ -94,7 +94,7 @@ struct ThemedSegmentedPicker<Option: Hashable, LabelView: View>: View {
             ForEach(options, id: \.self) { option in
                 let isOn = option == selection
                 Button {
-                    selection = option
+                    withAnimation(.easeOut(duration: 0.2)) { selection = option }
                 } label: {
                     label(option)
                         .font(.system(size: 15, weight: isOn ? .bold : .regular))
@@ -103,9 +103,9 @@ struct ThemedSegmentedPicker<Option: Hashable, LabelView: View>: View {
                         .padding(.vertical, 11)
                         .background {
                             if isOn {
-                                RoundedRectangle(cornerRadius: 14)
+                                Capsule()
                                     .fill(.white)
-                                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(HomeColor.border))
+                                    .overlay(Capsule().stroke(HomeColor.border))
                             }
                         }
                 }
@@ -113,7 +113,7 @@ struct ThemedSegmentedPicker<Option: Hashable, LabelView: View>: View {
             }
         }
         .padding(4)
-        .background(Color(hex: 0xF4F2EC), in: RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(HomeColor.border.opacity(0.6)))
+        .background(Color(hex: 0xF4F2EC), in: Capsule())
+        .overlay(Capsule().stroke(HomeColor.border.opacity(0.6)))
     }
 }
