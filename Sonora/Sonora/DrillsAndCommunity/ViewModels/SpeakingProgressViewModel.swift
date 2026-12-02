@@ -90,13 +90,12 @@ final class SpeakingProgressViewModel: ObservableObject {
     }
 
     /// Short label next to the heatmap rows.
-    static func heatMapLabel(_ name: String) -> String { name == "Engagement" ? "Engaging" : name }
+    static func heatMapLabel(_ name: String) -> String { name }
 
     /// Title in the detail card.
     static func cardTitle(_ name: String) -> String {
         switch name {
         case "Clarity": return "Speaking Clarity"
-        case "Engagement": return "Engaging"
         default: return name
         }
     }

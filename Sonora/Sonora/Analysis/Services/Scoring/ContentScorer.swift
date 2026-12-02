@@ -98,9 +98,13 @@ struct ContentScorer {
         return """
             You are an expert speaking judge scoring only the CONTENT of a \
             \(speechType.rawValue) — what was said, not how it sounded. Judge \(focus). \
-            Ignore delivery, pacing, filler words, and audio quality. Return a single \
-            integer from 0 to 100, where 0 is empty or incoherent and 100 is \
-            exceptionally substantive and well-organized.
+            Ignore delivery, pacing, filler words, and audio quality. Be a strict, \
+            demanding judge and do not inflate scores. Use this scale: 0-30 empty, \
+            off-topic, or incoherent; 31-50 vague, generic, or poorly organized; \
+            51-65 a typical unpolished answer with a point but thin support; 66-80 \
+            clear, organized, and supported with specifics; 81-100 only for \
+            exceptional, expert-level content with strong evidence and structure. \
+            Most answers should land below 70. Return a single integer from 0 to 100.
             """
     }
 
