@@ -34,10 +34,13 @@ struct SessionAnalyzer {
         onProgress(.analyzing)
         async let speechTask = SpeechPipeline().run(videoURL: videoURL)
         async let visualsTask = VideoPipeline().run(videoURL: videoURL)
+        async let volumeTask = Self.volumeSamples(videoURL: videoURL)
 
         let transcript = try await speechTask.transcript
         let video = try? await visualsTask
-        return await scoreWithContent(transcript: transcript, video: video, speechType: speechType, onProgress: onProgress)
+        let volume = await volumeTask
+        return await scoreWithContent(transcript: transcript, video: video, volume: volume,
+                                      speechType: speechType, onProgress: onProgress)
     }
 
     /// Cache-aware variant: reuses the session's stored transcript when one exists,
@@ -58,13 +61,12 @@ struct SessionAnalyzer {
 
         onProgress(.analyzing)
         async let visualsTask = VideoPipeline().run(videoURL: videoURL)
+        async let volumeTask = Self.volumeSamples(videoURL: videoURL)
 
         let transcript: Transcript
         if let cached = try? await transcriptStore.load(sessionID: sessionID, userID: userID) {
             transcript = cached
             lap("transcript (cache hit)")
-            // No Deepgram pass means no audio from SpeechPipeline, so measure volume here.
-            volumeSamples = await Self.volumeSamples(videoURL: videoURL) ?? []
         } else {
             transcript = try await SpeechPipeline().run(videoURL: videoURL).transcript
             lap("transcript (live Deepgram)")
@@ -74,7 +76,9 @@ struct SessionAnalyzer {
 
         let video = try? await visualsTask
         lap("video pipeline done (\(video?.frameCount ?? -1) frames)")
-        let result = await scoreWithContent(transcript: transcript, video: video, speechType: speechType, onProgress: onProgress)
+        let volume = await volumeTask
+        let result = await scoreWithContent(transcript: transcript, video: video, volume: volume,
+                                            speechType: speechType, onProgress: onProgress)
         lap("scoring + LLM done (total)")
         return result
     }
@@ -85,10 +89,11 @@ struct SessionAnalyzer {
     private func scoreWithContent(
         transcript: Transcript,
         video: VideoPipeline.Result?,
+        volume: [VolumeSample]?,
         speechType: SpeechType,
         onProgress: @MainActor (Stage) -> Void = { _ in }
     ) async -> Result {
-        let base = score(transcript: transcript, video: video, speechType: speechType)
+        let base = score(transcript: transcript, video: video, volume: volume, speechType: speechType)
 
         onProgress(.scoring)
         let scores: SessionScores
@@ -123,24 +128,10 @@ struct SessionAnalyzer {
     func score(
         transcript: Transcript,
         video: VideoPipeline.Result? = nil,
+        volume: [VolumeSample]? = nil,
         speechType: SpeechType
     ) -> Result {
-        // Volume feeds the Engaging score's volume variety; an empty array leaves it out.
-        let scoring = SessionScorer().score(transcript: transcript, video: video,
-                                            volume: volumeSamples.isEmpty ? nil : volumeSamples,
-                                            speechType: speechType)
-
-        var metrics = scoring.metrics
-        var findings = scoring.findings
-        // Volume findings: only quiet-while-speaking stretches (so natural pauses aren't
-        // flagged). Skipped when there are no samples (cache hit / offline fixture path).
-        if !volumeSamples.isEmpty {
-            let volume = VolumeReportBuilder.speechOverlappingReport(
-                samples: volumeSamples, words: transcript.words)
-            metrics += volume.metrics
-            findings = (findings + volume.findings).sorted { $0.start < $1.start }
-        }
-
+        let scoring = SessionScorer().score(transcript: transcript, video: video, volume: volume, speechType: speechType)
         let report = AnalysisReport(
             scores: scoring.scores,
             summary: "",
@@ -150,10 +141,11 @@ struct SessionAnalyzer {
         return Result(transcript: transcript, report: report, overall: scoring.overall)
     }
 
-    /// Loudness readings for the recording's audio, for the cache-hit path (a live
-    /// transcription gets them from `SpeechPipeline` instead). Best-effort like the video
-    /// pipeline: if the audio can't be extracted or read, this returns nil and the
-    /// volume metrics/findings are simply left out.
+    /// Loudness readings for the recording's audio, used for the Engaging score's
+    /// volume variety. Best-effort like the video pipeline: if the audio can't be
+    /// extracted or read, this returns nil and the score simply leaves volume out.
+    /// Extracts its own copy of the audio so it also works when the transcript comes
+    /// from the cache (no Deepgram pass, so no audio file from `SpeechPipeline`).
     private static func volumeSamples(videoURL: URL) async -> [VolumeSample]? {
         guard let audioURL = try? await AudioExtractor.extractAudio(from: videoURL) else { return nil }
         defer { try? FileManager.default.removeItem(at: audioURL) }
