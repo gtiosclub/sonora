@@ -7,6 +7,11 @@ struct RecordedFiles: Sendable {
     var local: URL?
     var remote: URL?
     var remoteOffset: TimeInterval = 0
+    /// Wall-clock moment each recorder started, so analysis can map a session turn
+    /// boundary into an offset within each clip. `localStart` = the recording device's
+    /// own clip; `remoteStart` = the partner's clip (received stream).
+    var localStart: Date?
+    var remoteStart: Date?
 }
 
 final class AgoraManager: NSObject, ObservableObject {
@@ -27,10 +32,14 @@ final class AgoraManager: NSObject, ObservableObject {
     private var localStart: Date?
     private var remoteStart: Date?
 
+    nonisolated let nudgeEngine = LiveNudgeEngine()
+
     private override init() {
         super.init()
         agoraKit = AgoraRtcEngineKit.sharedEngine(withAppId: appID, delegate: self)
         agoraKit.enableVideo()
+        agoraKit.setVideoFrameDelegate(self)                                   // new
+        agoraKit.enableAudioVolumeIndication(500, smooth: 3, reportVad: false) // new
     }
     // no deinit: the engine lives for the whole app
 
@@ -118,7 +127,8 @@ final class AgoraManager: NSObject, ObservableObject {
         recorders.removeAll()
 
         let offset = max(0, (remoteStart ?? Date()).timeIntervalSince(localStart ?? Date()))
-        let result = RecordedFiles(local: localFile, remote: remoteFile, remoteOffset: offset)
+        let result = RecordedFiles(local: localFile, remote: remoteFile, remoteOffset: offset,
+                                   localStart: localStart, remoteStart: remoteStart)
         localFile = nil; remoteFile = nil; shouldRecord = false
         return result
     }
@@ -154,6 +164,20 @@ extension AgoraManager: AgoraMediaRecorderDelegate {
     func mediaRecorder(_ recorder: AgoraMediaRecorder, informationDidUpdated channelId: String, uid: UInt, info: AgoraMediaRecorderInfo) {}
 }
 
+extension AgoraManager: AgoraVideoFrameDelegate {
+    nonisolated func onCapture(_ videoFrame: AgoraOutputVideoFrame, sourceType: AgoraVideoSourceType) -> Bool {
+        if let buffer = videoFrame.pixelBuffer {
+            nudgeEngine.process(pixelBuffer: buffer, rotation: videoFrame.rotation)
+        } else {
+            nudgeEngine.missingBuffer()          // new
+        }
+        return true
+    }
+    nonisolated func getVideoFormatPreference() -> AgoraVideoFormat { .cvPixelNV12 }
+    nonisolated func getVideoFrameProcessMode() -> AgoraVideoFrameProcessMode { .readOnly }
+    nonisolated func getObservedFramePosition() -> AgoraVideoFramePosition { .postCapture }
+}
+
 extension AgoraManager: AgoraRtcEngineDelegate {
     func rtcEngine(_ engine: AgoraRtcEngineKit, didJoinChannel channel: String, withUid uid: UInt, elapsed: Int) {
         if shouldRecord, localFile == nil {
@@ -167,6 +191,12 @@ extension AgoraManager: AgoraRtcEngineDelegate {
         if shouldRecord, remoteFile == nil {
             remoteFile = startRecorder(uid: uid, fileName: "\(currentChannel)-partner.mp4")
             remoteStart = Date()
+        }
+    }
+    
+    func rtcEngine(_ engine: AgoraRtcEngineKit, reportAudioVolumeIndicationOfSpeakers speakers: [AgoraRtcAudioVolumeInfo], totalVolume: Int) {
+        if let me = speakers.first(where: { $0.uid == 0 }) {   // uid 0 = local user
+            nudgeEngine.localVolume(Int(me.volume))
         }
     }
 

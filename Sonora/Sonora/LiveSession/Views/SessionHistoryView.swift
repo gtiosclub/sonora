@@ -42,8 +42,7 @@ struct SessionHistoryView: View {
                     }
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.white, in: RoundedRectangle(cornerRadius: 16))
-                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(HomeColor.border.opacity(0.7)))
+                    .glassCard(cornerRadius: 16)
                 case .loaded where sessions.isEmpty:
                     HStack(spacing: 14) {
                         Tuxley(mood: .wave)
@@ -55,8 +54,7 @@ struct SessionHistoryView: View {
                     }
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.white, in: RoundedRectangle(cornerRadius: 16))
-                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(HomeColor.border.opacity(0.7)))
+                    .glassCard(cornerRadius: 16)
                 case .loaded:
                     VStack(spacing: 0) {
                         ForEach(Array(sessions.enumerated()), id: \.element.id) { index, session in
@@ -64,8 +62,7 @@ struct SessionHistoryView: View {
                             sessionRow(session)
                         }
                     }
-                    .background(.white, in: RoundedRectangle(cornerRadius: 16))
-                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(HomeColor.border.opacity(0.7)))
+                    .glassCard(cornerRadius: 16)
                 }
             }
             .padding(.horizontal, 20)
@@ -91,16 +88,21 @@ struct SessionHistoryView: View {
     private func sessionRow(_ session: Session) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                Tuxley(mood: TuxleyMood(score: session.averageScore ?? 70))
+                Tuxley(mood: TuxleyMood(score: session.overallScore(for: auth.userID) ?? 70))
                     .padding(5)
                     .frame(width: 44, height: 44)
                     .background(HomeColor.background, in: Circle())
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(session.mode.homeTitle)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(HomeColor.text)
-                    Text(session.detailText)
+                    HStack(spacing: 6) {
+                        Text(session.mode.homeTitle)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(HomeColor.text)
+                        if let outcome = session.debateOutcome(for: auth.userID) {
+                            DebateOutcomeBadge(outcome: outcome)
+                        }
+                    }
+                    Text(session.detailText(for: auth.userID))
                         .font(.caption)
                         .foregroundStyle(HomeColor.inactive)
                 }

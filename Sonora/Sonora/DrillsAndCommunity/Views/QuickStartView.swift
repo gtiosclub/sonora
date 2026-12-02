@@ -13,10 +13,15 @@ struct QuickStartView: View {
         var id: String { rawValue }
     }
 
-    private static let topics = ["Tech", "Healthcare", "Education", "Finance", "Behavioral", "Other"]
-
+    @Environment(AuthManager.self) private var auth
     @State private var pairingPartner: Partner?
-    @State private var selectedTopic = "Tech"
+    /// The newest completed sessions (from the same history Past sessions shows).
+    /// nil until the first load finishes.
+    @State private var recentSessions: [Session]?
+    /// id of the session whose analysis is pushed.
+    @State private var openedSessionID: String?
+    /// Skips the first `onAppear` (the `.task` already loads then).
+    @State private var hasAppeared = false
 
     var body: some View {
         ScrollView {
@@ -27,6 +32,8 @@ struct QuickStartView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.top, 8)
 
+                encouragementCard
+
                 HStack(spacing: 12) {
                     Button { pairingPartner = .ai } label: {
                         sessionCard(
@@ -34,7 +41,6 @@ struct QuickStartView: View {
                             subtitle: "Practice with AI in real time",
                             icon: "sparkles",
                             fill: Color(hex: 0xE4EAD3),
-                            border: HomeColor.olive,
                             arrow: HomeColor.olive
                         )
                     }
@@ -44,7 +50,6 @@ struct QuickStartView: View {
                             subtitle: "Match with a friend",
                             icon: "person.2",
                             fill: HomeColor.lavender,
-                            border: HomeColor.purple,
                             arrow: HomeColor.purple
                         )
                     }
@@ -58,18 +63,7 @@ struct QuickStartView: View {
                 }
                 .buttonStyle(.plain)
 
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Popular topics")
-                        .font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(HomeColor.purple)
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
-                        ForEach(Self.topics, id: \.self) { topic in
-                            topicChip(topic)
-                        }
-                    }
-                }
-
-                encouragementCard
+                recentSessionsSection
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
@@ -79,12 +73,74 @@ struct QuickStartView: View {
         .fullScreenCover(item: $pairingPartner) { partner in
             PairingSetupView(initialPartner: partner.rawValue)
         }
+        .navigationDestination(item: $openedSessionID) { id in
+            if let userID = auth.userID, let session = recentSessions?.first(where: { $0.id == id }) {
+                LiveSessionAnalysisView(session: session, userID: userID,
+                                        onFinish: { openedSessionID = nil })
+            }
+        }
+        .task(id: auth.userID) { await loadRecentSessions() }
+        .onAppear {
+            // Coming back from a session: show it without relaunching.
+            if hasAppeared { Task { await loadRecentSessions() } }
+            hasAppeared = true
+        }
+    }
+
+    private func loadRecentSessions() async {
+        guard let userID = auth.userID else { return }
+        if let sessions = try? await SessionHistoryService.fetchCompletedSessions(userID: userID) {
+            recentSessions = Array(sessions.prefix(3))   // newest first
+        } else if recentSessions == nil {
+            recentSessions = []
+        }
+    }
+
+    // MARK: Recent sessions
+
+    private var recentSessionsSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Recent sessions")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(HomeColor.purple)
+                Spacer()
+                if let recentSessions, !recentSessions.isEmpty {
+                    NavigationLink("See all") { SessionHistoryView() }
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(HomeColor.purple)
+                }
+            }
+
+            if let recentSessions {
+                if recentSessions.isEmpty {
+                    Text("No sessions yet — start one above!")
+                        .font(.subheadline)
+                        .foregroundStyle(HomeColor.inactive)
+                        .padding(16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .glassCard(cornerRadius: 18)
+                } else {
+                    ForEach(recentSessions) { session in
+                        Button { openedSessionID = session.id } label: {
+                            RecentSessionRow(session: session, userID: auth.userID)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            } else {
+                ProgressView()
+                    .tint(HomeColor.purple)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+            }
+        }
     }
 
     // MARK: Cards
 
     private func sessionCard(title: String, subtitle: String, icon: String,
-                             fill: Color, border: Color, arrow: Color) -> some View {
+                             fill: Color, arrow: Color) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Image(systemName: icon)
                 .font(.system(size: 15, weight: .semibold))
@@ -105,32 +161,30 @@ struct QuickStartView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, minHeight: 170, alignment: .topLeading)
-        .background(fill, in: RoundedRectangle(cornerRadius: 22))
-        .overlay(RoundedRectangle(cornerRadius: 22).stroke(border, lineWidth: 1))
+        .glassCard(cornerRadius: 22, tint: fill, interactive: true)
     }
 
     private var drillsCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             Image(systemName: "chart.bar.doc.horizontal.fill")
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(HomeColor.orange)
+                .foregroundStyle(HomeColor.purple)
                 .frame(width: 36, height: 36)
                 .background(.white, in: Circle())
             Text("Practice Drills")
                 .font(.system(size: 16, weight: .bold))
-                .foregroundStyle(HomeColor.orange)
+                .foregroundStyle(HomeColor.purple)
             HStack(alignment: .bottom) {
                 Text("Practice and improve your speech!")
                     .font(.system(size: 14))
-                    .foregroundStyle(HomeColor.orange)
+                    .foregroundStyle(HomeColor.purple)
                 Spacer(minLength: 4)
-                arrowCircle(HomeColor.orange)
+                arrowCircle(Color(hex: 0xC9A24D))
             }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(HomeColor.yellow, in: RoundedRectangle(cornerRadius: 22))
-        .overlay(RoundedRectangle(cornerRadius: 22).stroke(HomeColor.orange, lineWidth: 1))
+        .glassCard(cornerRadius: 22, tint: HomeColor.yellow, interactive: true)
     }
 
     private func arrowCircle(_ color: Color) -> some View {
@@ -139,21 +193,6 @@ struct QuickStartView: View {
             .foregroundStyle(.white)
             .frame(width: 36, height: 36)
             .background(color, in: Circle())
-    }
-
-    /// Topics only highlight for now: sessions don't store an interview topic yet.
-    private func topicChip(_ topic: String) -> some View {
-        let isSelected = topic == selectedTopic
-        return Button { selectedTopic = topic } label: {
-            Text(topic)
-                .font(.system(size: 15))
-                .foregroundStyle(isSelected ? .white : HomeColor.purple)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 9)
-                .background(isSelected ? HomeColor.purple : HomeColor.lavender, in: Capsule())
-                .overlay(Capsule().stroke(HomeColor.purple, lineWidth: 1))
-        }
-        .buttonStyle(.plain)
     }
 
     private var encouragementCard: some View {
@@ -171,8 +210,7 @@ struct QuickStartView: View {
             Spacer(minLength: 0)
         }
         .padding(16)
-        .background(Color(hex: 0xFFF3D6), in: RoundedRectangle(cornerRadius: 22))
-        .overlay(RoundedRectangle(cornerRadius: 22).stroke(HomeColor.orange, lineWidth: 1))
+        .glassCard(cornerRadius: 22, tint: Color(hex: 0xFFF3D6))
     }
 }
 

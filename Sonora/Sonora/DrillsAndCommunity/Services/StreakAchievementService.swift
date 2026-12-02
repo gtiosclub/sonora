@@ -19,7 +19,8 @@ enum StreakAchievementService {
     /// Streak tiers every 5 days: 5, 10, 15, ...
     static let streakTierSize = 5
 
-    /// A user holds one streak badge at a time, stored at Users/{uid}/EarnedAchievements/streak
+    /// The highest streak badge a user has ever earned, stored at Users/{uid}/EarnedAchievements/streak.
+    /// Streak badges are permanent: every tier up to this one counts as earned, even after the streak breaks.
     private static func streakBadgeRef(userId: String) -> DocumentReference {
         Firestore.firestore()
             .collection("Users").document(userId)
@@ -33,8 +34,8 @@ enum StreakAchievementService {
         return StreakBadge(
             id: "streak-\(tier)",
             name: "\(tier)-day streak",
-            emoji: "🔥",
-            artworkName: "🔥",
+            emoji: AchievementCatalog.streakEmoji(days: tier),
+            artworkName: "",
             target: tier
         )
     }
@@ -44,23 +45,21 @@ enum StreakAchievementService {
         Int(earned.achievementId.replacingOccurrences(of: "streak-", with: "")).flatMap(streakAchievement(for:))
     }
 
-    /// Makes the user's streak badge in Firebase match their current streak:
-    /// new tier -> replace, same tier -> keep (and its earnedAt), under 5 days -> delete
+    /// Records a newly reached streak tier in Firebase. Badges are kept forever:
+    /// higher tier -> replace, same or lower tier (or a broken streak) -> keep what's saved.
     static func syncStreakAchievement(userId: String, streak: Int) async throws {
-        let ref = streakBadgeRef(userId: userId)
-        guard let badge = streakAchievement(for: streak) else {
-            try await ref.delete()
-            return
-        }
+        guard let badge = streakAchievement(for: streak) else { return }
 
+        let ref = streakBadgeRef(userId: userId)
         let current = try? await ref.getDocument().data(as: EarnedAchievement.self)
-        guard current?.achievementId != badge.id else { return }
+        let currentTier = current.flatMap(streakAchievement(for:))?.target ?? 0
+        guard badge.target > currentTier else { return }
 
         let earned = EarnedAchievement(userId: userId, achievementId: badge.id, earnedAt: Date())
         try ref.setData(from: earned)
     }
 
-    /// The user's current streak badge, or nil if they don't have one
+    /// The user's highest earned streak badge, or nil if they don't have one
     static func fetchStreakAchievement(userId: String) async throws -> EarnedAchievement? {
         let snapshot = try await streakBadgeRef(userId: userId).getDocument()
         guard snapshot.exists else { return nil }

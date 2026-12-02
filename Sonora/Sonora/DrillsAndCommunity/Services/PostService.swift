@@ -76,7 +76,7 @@ final class PostService: PostServicing {
 
     // MARK: Reading
 
-    func feed(limit: Int) async throws -> [Post] {
+    func feed(limit: Int, scope: FeedScope) async throws -> [Post] {
         guard let uid = currentUserId else { throw PostError.notSignedIn }
         let friendIds = (try? await FriendshipService().fetchFriends().compactMap { $0.otherUserId(for: uid) }) ?? []
         let authors = [uid] + friendIds
@@ -90,15 +90,17 @@ final class PostService: PostServicing {
             result += snapshot.documents.compactMap { try? $0.data(as: Post.self) }
         }
 
-        // Posts shared with everyone show up for everyone, friends or not.
+        // "Everyone": posts shared with everyone show up too, friends or not.
         // Best-effort, so a problem here never hides your own and friends' posts.
-        do {
-            let publicPosts = try await postsCollection
-                .whereField("visibility", isEqualTo: PostVisibility.everyone.rawValue)
-                .getDocuments()
-            result += publicPosts.documents.compactMap { try? $0.data(as: Post.self) }
-        } catch {
-            print("Couldn't load public posts: \(error.localizedDescription)")
+        if scope == .everyone {
+            do {
+                let publicPosts = try await postsCollection
+                    .whereField("visibility", isEqualTo: PostVisibility.everyone.rawValue)
+                    .getDocuments()
+                result += publicPosts.documents.compactMap { try? $0.data(as: Post.self) }
+            } catch {
+                print("Couldn't load public posts: \(error.localizedDescription)")
+            }
         }
 
         // A friend's public post comes back from both queries; keep one.

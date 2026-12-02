@@ -33,11 +33,10 @@ final class ProfileViewModel: ObservableObject {
     // assigns what they do.
     var onBack: (() -> Void)?                  // nil = no back button shown
     var onSettings: () -> Void = {}
-    var onAddMasteredTopic: () -> Void = {}
-    var onAddChallengingTopic: () -> Void = {}
     var onAddMode: () -> Void = {}
 
-    @Published private var sessionScores: [SessionSkillScore] = []
+    /// Skill averages from sessions and drills (also saved to Firestore's SkillProfile).
+    @Published private(set) var skillProfile: SkillProfile?
     private let repository: any ProfileRepository
 
     init(
@@ -48,8 +47,61 @@ final class ProfileViewModel: ObservableObject {
     ) {
         self.profile = profile
         self.streak = streak
-        if let sessionScores { self.sessionScores = sessionScores }
+        // Previews pass scores in; treat them as sessions a day apart.
+        if let sessionScores {
+            let samples = sessionScores.enumerated().map { i, score in
+                SkillProfile.Sample(session: score, date: Date(timeIntervalSinceNow: Double(i - sessionScores.count) * 86_400),
+                                    speechType: .presentation)
+            }
+            skillProfile = SkillProfile.make(userId: profile.id, from: samples)
+        }
         self.repository = repository ?? MockProfileRepository(profile: profile)
+        // The Profile tab is rebuilt (new view model) each time it's selected, so show
+        // the last-loaded numbers immediately instead of placeholders that flicker to
+        // the real values once `load()` returns.
+        seedFromCache()
+    }
+
+    // MARK: - Cross-visit cache
+    // A snapshot of the loaded numbers, kept per user so a freshly created view model
+    // paints the correct values right away; `load()` then refreshes and re-caches.
+    private struct Snapshot {
+        var profile: UserProfile
+        var streak: Int
+        var streakTier: Int
+        var totalXP: Int
+        var xpLevel: XPLevel
+        var completedSessions: Int?
+        var completedDrills: Int?
+        var speakingSeconds: Double?
+        var earnedIDs: Set<String>
+        var skillProfile: SkillProfile?
+        var friendCount: Int
+    }
+    private static var cache: [String: Snapshot] = [:]
+
+    private func seedFromCache() {
+        guard let snap = Self.cache[profile.id] else { return }
+        profile = snap.profile
+        streak = snap.streak
+        streakTier = snap.streakTier
+        totalXP = snap.totalXP
+        xpLevel = snap.xpLevel
+        completedSessions = snap.completedSessions
+        completedDrills = snap.completedDrills
+        speakingSeconds = snap.speakingSeconds
+        earnedIDs = snap.earnedIDs
+        skillProfile = snap.skillProfile
+        friendCount = snap.friendCount
+    }
+
+    private func saveToCache() {
+        Self.cache[profile.id] = Snapshot(
+            profile: profile, streak: streak, streakTier: streakTier,
+            totalXP: totalXP, xpLevel: xpLevel,
+            completedSessions: completedSessions, completedDrills: completedDrills,
+            speakingSeconds: speakingSeconds, earnedIDs: earnedIDs,
+            skillProfile: skillProfile, friendCount: friendCount)
     }
 
     // MARK: - Display values
@@ -57,16 +109,41 @@ final class ProfileViewModel: ObservableObject {
     var handle: String { "@\(profile.username)" }
     var initials: String { profile.initials }
     
-    /// Highest streak badge tier held (5, 10, 15...), 0 for none.
+    /// Highest streak badge tier ever earned (5, 10, 15...), 0 for none.
     @Published private(set) var streakTier = 0
 
     var allBadges: [AchievementDefinition] {
         AchievementCatalog.all + AchievementCatalog.streakBadges(heldTier: streakTier)
     }
-    /// Streak badges count as earned up to the tier the current streak reached
-    /// (one is held at a time, and it goes when the streak breaks).
+    /// Streak badges count as earned up to the highest tier ever reached
+    /// (they're kept for good, even after the streak breaks).
     func isEarned(_ badge: AchievementDefinition) -> Bool {
         badge.category == .streak ? badge.target <= streakTier : earnedIDs.contains(badge.id)
+    }
+
+    /// When each drill/session badge was earned, keyed by badge ID.
+    @Published private(set) var earnedDates: [String: Date] = [:]
+    /// The saved streak badge: only the highest tier reached keeps its date.
+    @Published private(set) var heldStreakTier = 0
+    @Published private(set) var heldStreakEarnedAt: Date?
+
+    /// When the badge was earned, if known. Lower streak tiers have no date of their own.
+    func earnedDate(for badge: AchievementDefinition) -> Date? {
+        guard isEarned(badge) else { return nil }
+        if badge.category == .streak {
+            return badge.target == heldStreakTier ? heldStreakEarnedAt : nil
+        }
+        return earnedDates[badge.id]
+    }
+
+    /// The user's current total for the badge's category, to show progress toward it.
+    func progress(for badge: AchievementDefinition) -> Int {
+        switch badge.category {
+        case .drills: completedDrills ?? profile.totalDrills
+        case .sessions: completedSessions ?? profile.totalSessions
+        case .streak: streak
+        case .weeklyWins: 0
+        }
     }
 
     /// Completed sessions, counted from the same list Past sessions shows.
@@ -80,10 +157,14 @@ final class ProfileViewModel: ObservableObject {
     var levelText: String { "\((xpLevel.tier - 1) * 10 + xpLevel.level)" }
     var xpProgressText: String { "\(totalXP)" }
 
-    var streakText: String { "\(streak) day\(streak == 1 ? "" : "s")" }
+    var streakText: String { "\(streak) Day\(streak == 1 ? "" : "s")" }
 
-    var masteredTopics: [String] { profile.masteredTopics }
-    var challengingTopics: [String] { profile.challengingTopics }
+    /// Seconds spoken in sessions and drills; nil until loaded.
+    @Published private(set) var speakingSeconds: Double?
+    var speakingTimeText: String {
+        SpeakingTimeService.format(speakingSeconds ?? Double(profile.totalSpeakingSeconds))
+    }
+
     var modes: [String] { profile.modes }
 
     // New in v2 design (requires UserProfile.pronouns and UserProfile.totalDrills)
@@ -91,34 +172,12 @@ final class ProfileViewModel: ObservableObject {
     var bio: String { profile.bio }
     var drillsText: String { "\(completedDrills ?? profile.totalDrills)" }
 
-    // MARK: - Recency-weighted skill averages
-    // Linear weight: session at index i gets weight (i+1), so the most recent
-    // session counts roughly twice as much as the oldest in a 10-session window.
-    var skillAverages: [(name: String, score: Int)] {
-        guard !sessionScores.isEmpty else { return [] }
-        var wContent = 0.0, wClarity = 0.0, wConfidence = 0.0, wEngagement = 0.0
-        var totalWeight = 0.0
-        for (i, s) in sessionScores.enumerated() {
-            let w = Double(i + 1)
-            totalWeight += w
-            wContent += Double(s.content.score) * w
-            wClarity += Double(s.clarity.score) * w
-            wConfidence += Double(s.confidence.score) * w
-            wEngagement += Double(s.engagement.score) * w
-        }
-        return [
-            ("Content", Int((wContent / totalWeight).rounded())),
-            ("Clarity", Int((wClarity / totalWeight).rounded())),
-            ("Confidence", Int((wConfidence / totalWeight).rounded())),
-            ("Engagement", Int((wEngagement / totalWeight).rounded()))
-        ]
-    }
+    // MARK: - Skill averages
+    /// From `skillProfile`: sessions and drills by recency, a session counting 5x a drill
+    /// (see `SkillProfile.make`). The same numbers matching and other screens read.
+    var skillAverages: [(name: String, score: Int)] { skillProfile?.namedSkills ?? [] }
 
-    var overallScore: Int {
-        let avgs = skillAverages
-        guard !avgs.isEmpty else { return 0 }
-        return avgs.map(\.score).reduce(0, +) / avgs.count
-    }
+    var overallScore: Int { skillProfile?.overall ?? 0 }
 
     // MARK: - Loading
     func load() async {
@@ -142,8 +201,8 @@ final class ProfileViewModel: ObservableObject {
             streak = latest
         }
 
-        // Streak badge: bring it in line with the streak (catches up a missed sync),
-        // then read the one held.
+        // Streak badge: record a newly reached tier (catches up a missed sync),
+        // then read the highest one earned.
         do {
             try await StreakAchievementService.syncStreakAchievement(userId: profile.id, streak: streak)
         } catch {
@@ -151,7 +210,10 @@ final class ProfileViewModel: ObservableObject {
         }
         do {
             let held = try await StreakAchievementService.fetchStreakAchievement(userId: profile.id)
-            streakTier = held.flatMap(StreakAchievementService.streakAchievement(for:))?.target ?? 0
+            let heldTier = held.flatMap(StreakAchievementService.streakAchievement(for:))?.target ?? 0
+            heldStreakTier = heldTier
+            heldStreakEarnedAt = held?.earnedAt
+            streakTier = max(heldTier, StreakAchievementService.streakAchievement(for: streak)?.target ?? 0)
         } catch {
             // Couldn't read it: go by the streak itself.
             streakTier = StreakAchievementService.streakAchievement(for: streak)?.target ?? 0
@@ -159,7 +221,9 @@ final class ProfileViewModel: ObservableObject {
 
         // The same totals the badges are measured against, so a count shown here
         // always matches the badges earned (sessions = what Past sessions lists).
+        async let speaking = try? SpeakingTimeService.totalSeconds(userId: profile.id)
         let totals = try? await AchievementService.totals(userId: profile.id)
+        if let seconds = await speaking { speakingSeconds = seconds }
         if let totals {
             completedSessions = totals.sessions
             completedDrills = totals.drills
@@ -176,64 +240,27 @@ final class ProfileViewModel: ObservableObject {
         }
         let earned = (try? await AchievementService.fetchEarned(userId: profile.id)) ?? []
         earnedIDs = Set(earned.map(\.achievementId))
+        earnedDates = Dictionary(earned.map { ($0.achievementId, $0.earnedAt) }, uniquingKeysWith: min)
 
-        if let scores = try? await SessionScoreHistoryStore().history(forUserID: profile.id),
-           !scores.isEmpty {
-            sessionScores = scores
+        // Rebuilds the skill averages from sessions and drills and saves them to the
+        // SkillProfile (which also catches up profiles never updated before).
+        do {
+            if let rebuilt = try await SkillProfileService.refresh(for: profile.id) {
+                skillProfile = rebuilt
+            }
+        } catch {
+            print("SkillProfile refresh failed: \(error.localizedDescription)")
         }
+
+        // Remember this load so the next visit to the tab shows these numbers instantly.
+        saveToCache()
     }
 
     // MARK: - Actions
     func editProfileTapped() { showEditProfile = true }
     func viewProgressTapped() { showProgress = true }
     func settingsTapped() { onSettings() }
-    func addMasteredTopicTapped() { onAddMasteredTopic() }
-    func addChallengingTopicTapped() { onAddChallengingTopic() }
     func addModeTapped() { onAddMode() }
-
-    // MARK: - Topics
-
-    enum TopicList { case mastered, challenging }
-
-    /// Adds a topic (ignored if it's empty or already listed, ignoring case) and saves.
-    func addTopic(_ topic: String, to list: TopicList) async {
-        let topic = topic.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !topic.isEmpty else { return }
-        var updated = profile
-        switch list {
-        case .mastered:
-            guard !updated.masteredTopics.contains(where: { $0.caseInsensitiveCompare(topic) == .orderedSame })
-            else { return }
-            updated.masteredTopics.append(topic)
-        case .challenging:
-            guard !updated.challengingTopics.contains(where: { $0.caseInsensitiveCompare(topic) == .orderedSame })
-            else { return }
-            updated.challengingTopics.append(topic)
-        }
-        await saveTopics(updated)
-    }
-
-    func removeTopic(_ topic: String, from list: TopicList) async {
-        var updated = profile
-        switch list {
-        case .mastered: updated.masteredTopics.removeAll { $0 == topic }
-        case .challenging: updated.challengingTopics.removeAll { $0 == topic }
-        }
-        await saveTopics(updated)
-    }
-
-    /// Shows the change straight away, then saves; undone if saving fails.
-    private func saveTopics(_ updated: UserProfile) async {
-        let previous = profile
-        profile = updated
-        do {
-            try await repository.saveProfile(updated)
-            errorMessage = nil
-        } catch {
-            profile = previous
-            errorMessage = "Couldn't save your topics. Try again."
-        }
-    }
 
     // MARK: - Child ViewModels
     func makeEditViewModel() -> EditProfileViewModel {
@@ -259,6 +286,9 @@ extension ProfileViewModel {
         guard ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] != "1" else { return }
         do {
             friendCount = try await FriendshipService().fetchFriends().count
+            // Re-cache so the next visit paints this count immediately instead of
+            // flickering up from 0 while the fetch runs.
+            saveToCache()
         } catch {
             print("Couldn't load friend count: \(error)")
         }

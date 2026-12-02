@@ -14,11 +14,12 @@ struct PostureMeasurement {
     let shoulderMidX: Double   // shoulder midpoint
 }
 
-struct PostureAnalyzer {
+nonisolated struct PostureAnalyzer {
 
     /// Turns a pose into shoulder tilt and head height.
     /// Returns nil if the nose or either shoulder is missing.
-    func analyze(_ sample: BodyPoseSample) -> PostureMeasurement? {
+    /// `nonisolated` so the video pipeline can run it concurrently off the main actor.
+    nonisolated func analyze(_ sample: BodyPoseSample) -> PostureMeasurement? {
         guard let leftShoulder = joint(named: "leftShoulder", in: sample),
               let rightShoulder = joint(named: "rightShoulder", in: sample),
               let nose = joint(named: "nose", in: sample) else { return nil }
@@ -42,7 +43,7 @@ struct PostureAnalyzer {
     }
 
     /// Finds one joint by name, or nil if it wasn't confident enough to be kept.
-    private func joint(named name: String, in sample: BodyPoseSample) -> BodyPoseJoint? {
+    nonisolated private func joint(named name: String, in sample: BodyPoseSample) -> BodyPoseJoint? {
         sample.joints.first { $0.name == name }
     }
 }

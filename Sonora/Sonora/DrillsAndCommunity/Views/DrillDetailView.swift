@@ -68,15 +68,53 @@ struct DrillDetailView: View {
         _shownDrills = State(initialValue: [drill.rawValue])
     }
 
+    /// The drill itself, front and center: what to do (large), then what to talk
+    /// about. The drill type and skill are a small label above.
+    private var taskCard: some View {
+        let topic = session?.displayPrompt ?? prompt
+        return VStack(alignment: .center, spacing: 14) {
+            Label("\(drill.title) · \(DrillCatalog.skill(of: drill).rawValue)", systemImage: drill.icon)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(HomeColor.purple.opacity(0.75))
+
+            Text(drill.instruction)
+                .font(.system(size: 24, weight: .bold))
+                .foregroundStyle(HomeColor.purple)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if let topic, !topic.isEmpty {
+                VStack(alignment: .center, spacing: 4) {
+                    Text(session == nil ? "TOPIC" : "BASED ON YOUR \(session!.mode.title.uppercased())")
+                        .font(.system(size: 11, weight: .semibold))
+                        .tracking(0.5)
+                        .foregroundStyle(HomeColor.purple.opacity(0.6))
+                    Text(topic)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(HomeColor.text)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .background(.white.opacity(0.7), in: RoundedRectangle(cornerRadius: 14))
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .center)
+        .glassCard(cornerRadius: 22, tint: HomeColor.lavender)
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 DrillTopBar(title: "Your drill")
 
-                DrillBanner(mood: .happy, title: drill.title, message: session?.displayPrompt ?? prompt ?? "", badge: "2 min drill")
+                taskCard
 
                 VStack(alignment: .leading, spacing: 10) {
-                    Label("Coach's note", systemImage: drill.icon)
+                    Label(session == nil ? "How to do it" : "Why this drill",
+                          systemImage: session == nil ? "list.bullet" : "lightbulb")
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(HomeColor.purple)
                     Text(drillText)
@@ -113,10 +151,10 @@ struct DrillDetailView: View {
 
                     HStack(spacing: 6) {
                         Image(systemName: "star.fill")
-                            .foregroundStyle(SonoraColor.accent)
+                            .foregroundStyle(HomeColor.olive)
                         Text("~\(XPService.drillXP(improvement: 0))+ XP")
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(SonoraColor.textSecondary)
+                            .foregroundStyle(HomeColor.inactive)
                     }
 
                     // Opens the recorder. The drill is saved (XP, streak) only after
@@ -163,12 +201,14 @@ struct DrillDetailView: View {
             }
         }) { request in
             DrillRecordingView(request: request) { outcome in
-                let initial = auth.currentUser?.username.first.map { String($0).uppercased() }
-                pendingFeedback = .make(from: outcome, userInitial: initial)
+                // This drill counts toward today's goal (one a day, see StreakService).
+                pendingFeedback = .make(from: outcome, dailyGoalMet: true)
                 if let badge = outcome.newBadges.first {
                     unlockedBadge = badge
                     unlockedBadgeXP = outcome.xp
                 }
+                // The streak was saved to Firestore; reload the signed-in user so
+                // Home, Practice and Profile show the new streak.
                 Task { await auth.refreshCurrentUser() }
             }
         }

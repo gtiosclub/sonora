@@ -22,7 +22,9 @@ enum RecordingDownloader {
         )
         request.httpMethod = "GET"
         request.setValue(key, forHTTPHeaderField: "apikey")
-        request.timeoutInterval = 120
+        // Bounded so a flaky network fails fast into the "review from history" fallback
+        // instead of hanging the review screen for a couple of minutes.
+        request.timeoutInterval = 45
 
         let (tempURL, response) = try await URLSession.shared.download(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? -1

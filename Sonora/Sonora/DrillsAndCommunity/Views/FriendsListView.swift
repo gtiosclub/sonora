@@ -94,7 +94,9 @@ struct FriendsListView: View {
                                     userId: friend.id, service: service))
                             } label: {
                                 HStack(spacing: 12) {
-                                    SmallAvatar(initials: friend.initials)
+                                    UserAvatar(userId: friend.id, size: 44) {
+                                        SmallAvatar(initials: friend.initials)
+                                    }
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(friend.displayName).font(.subheadline.weight(.bold))
                                         Text("@\(friend.username)").font(.caption)
@@ -105,9 +107,7 @@ struct FriendsListView: View {
                                         .foregroundStyle(ProfilePalette.secondaryText)
                                 }
                                 .padding(12)
-                                .background(RoundedRectangle(cornerRadius: 16).fill(.white))
-                                .overlay(RoundedRectangle(cornerRadius: 16)
-                                    .strokeBorder(ProfilePalette.lavender, lineWidth: 1))
+                                .glassCard(cornerRadius: 16, interactive: true)
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)

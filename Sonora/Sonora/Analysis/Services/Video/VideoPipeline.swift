@@ -46,26 +46,23 @@ struct VideoPipeline {
         let frames = try await FrameSampler().sampleFrames(from: videoURL, framesPerSecond: framesPerSecond)
 
         // 2. Run face + pose + posture on each frame, keeping whatever was found.
+        //    Processed serially on one background thread. Vision's `perform` is a
+        //    SYNCHRONOUS blocking call, so spawning one task per frame (unbounded)
+        //    floods the cooperative thread pool with blocking work and deadlocks —
+        //    hard to hit on short clips, reliably fatal on a multi-minute session with
+        //    a second analysis running at the same time. A serial pass over downscaled
+        //    frames is well under a second even for a ~2-minute clip, so there's nothing
+        //    to gain from parallelizing it. Detached to keep the work off the main actor.
         onProgress(.analyzingFrames)
-        let faceDetector = FaceDetector()
-        let poseDetector = BodyPoseDetector()
-        let postureAnalyzer = PostureAnalyzer()
 
-        var faces: [TimedFace] = []
-        var poses: [BodyPoseSample] = []
-        var postures: [TimedPosture] = []
+        let readings = await Task.detached(priority: .userInitiated) {
+            frames.map(Self.analyze(frame:))
+        }.value
 
-        for frame in frames {
-            if let face = try faceDetector.detectFace(in: frame.image) {
-                faces.append(TimedFace(time: frame.timestamp, face: face))
-            }
-            if let pose = try poseDetector.detectPose(in: frame) {
-                poses.append(pose)
-                if let posture = postureAnalyzer.analyze(pose) {
-                    postures.append(TimedPosture(time: frame.timestamp, posture: posture))
-                }
-            }
-        }
+        // Frames arrive in timeline order, so the readings already are too.
+        let faces = readings.compactMap(\.face)
+        let poses = readings.compactMap(\.pose)
+        let postures = readings.compactMap(\.posture)
 
         return Result(
             frameCount: frames.count,
@@ -74,5 +71,28 @@ struct VideoPipeline {
             poses: poses,
             postures: postures
         )
+    }
+
+    /// What one frame produced: any face, body pose, and posture reading found in it.
+    nonisolated private struct FrameReading {
+        var face: TimedFace?
+        var pose: BodyPoseSample?
+        var posture: TimedPosture?
+    }
+
+    /// Runs face + pose + posture on a single frame. `nonisolated` so the detached
+    /// serial pass runs it off the main actor.
+    nonisolated private static func analyze(frame: Frame) -> FrameReading {
+        var reading = FrameReading()
+        if let face = try? FaceDetector().detectFace(in: frame.image) {
+            reading.face = TimedFace(time: frame.timestamp, face: face)
+        }
+        if let pose = try? BodyPoseDetector().detectPose(in: frame) {
+            reading.pose = pose
+            if let posture = PostureAnalyzer().analyze(pose) {
+                reading.posture = TimedPosture(time: frame.timestamp, posture: posture)
+            }
+        }
+        return reading
     }
 }

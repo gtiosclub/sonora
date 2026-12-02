@@ -4,6 +4,10 @@ import FirebaseFirestore
 
 struct LiveSessionView: View {
     let session: Session
+    /// Tears down the whole pairing flow (back to Home) once the user finishes
+    /// reviewing their analysis. Supplied by `PairingSetupView`, which owns the
+    /// navigation stack and the cover that presented it.
+    var onExit: () -> Void = {}
 
     @Environment(AuthManager.self) private var auth
     @State private var opponent: User?
@@ -33,6 +37,11 @@ struct LiveSessionView: View {
     @State private var joinedAt = Date()   // fallback clock if turnStartedAt isn't set yet
     @State private var partnerJoinedAt: Date?
     @State private var confirmLeaveEarly = false
+    
+    
+    @State private var nudge: LiveNudge?
+    private var isMyFloor: Bool { turns[turnIndex].floor == mySide }
+
     
     private var current: Session { live ?? session }
     private var turns: [SessionTurn] { SessionStructure.turns(for: session.mode) }
@@ -88,11 +97,21 @@ struct LiveSessionView: View {
                 }
             }
         }
+        .overlay(alignment: .top) {
+            if let nudge {
+                NudgeBanner(nudge: nudge)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
         .navigationTitle("Session")
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: agoraManager.remoteUID) { _, uid in
             if uid != nil, partnerJoinedAt == nil { partnerJoinedAt = Date() }
+            updateNudgeContext()                                   // new
         }
+        .onChange(of: isMyFloor) { _, _ in updateNudgeContext() }  // new
+        .onChange(of: isEnding) { _, _ in updateNudgeContext() }
+        
         .confirmationDialog("Leave without finishing?", isPresented: $confirmLeaveEarly,
                             titleVisibility: .visible) {
             Button("Leave session", role: .destructive) { Task { await leaveEarly() } }
@@ -115,11 +134,20 @@ struct LiveSessionView: View {
         }
         .fullScreenCover(isPresented: $showAnalysis) {
             NavigationStack {
+                // Dismiss the whole pairing flow in one step. Toggling `showAnalysis`
+                // *and* popping here races in SwiftUI — the pop gets dropped and the
+                // "Saving session…" (isEnding) screen is left on top. Tearing down the
+                // ancestor cover removes this view (and the analysis) together.
                 LiveSessionAnalysisView(session: session, userID: currentUserId) {
-                    showAnalysis = false
-                    dismiss()
+                    onExit()
                 }
             }
+        }
+        // The feedback screen's own back chevron (and a swipe-down) dismiss the cover
+        // without going through `onExit`, which would strand the user on the
+        // "Saving session…" screen. Route every close of the analysis back to Home.
+        .onChange(of: showAnalysis) { _, isPresenting in
+            if !isPresenting { onExit() }
         }
         .task {
             if session.opponentType == .human, let id = opponentID {
@@ -135,6 +163,9 @@ struct LiveSessionView: View {
                 channelName: channelName,
                 record: session.participants.first == auth.userID
             )
+            agoraManager.nudgeEngine.setHandler { n in Task { @MainActor in show(n) } }
+            updateNudgeContext()
+            
             if sessionListener == nil {
                 sessionListener = listenToSession(sessionId: session.id) { result in
                     guard case .success(let updated) = result else { return }
@@ -153,6 +184,7 @@ struct LiveSessionView: View {
             agoraManager.leaveChannel()
             sessionListener?.remove()
             sessionListener = nil
+            agoraManager.nudgeEngine.reset()
         }
         .navigationBarBackButtonHidden(true)
     }
@@ -173,6 +205,7 @@ struct LiveSessionView: View {
             }
             .frame(height: 240)
             .clipShape(RoundedRectangle(cornerRadius: 12))
+
 
             AgoraVideoView { view in
                 agoraManager.setupLocalVideo(view: view)
@@ -195,6 +228,26 @@ struct LiveSessionView: View {
             // Final turn over: only one side marks complete (avoids double-counting).
             // The other phone ends via the session listener.
             Task { await wrapUp(markComplete: true) }
+        }
+    }
+    
+    private func updateNudgeContext() {
+        let partnerThere = agoraManager.remoteUID != nil || session.opponentType == .ai
+        print("🧭 Nudge: view updating context partnerThere=\(partnerThere) isEnding=\(isEnding) isMyFloor=\(isMyFloor)")
+
+        agoraManager.nudgeEngine.setContext(
+            active: partnerThere && !isEnding,
+            isMyFloor: isMyFloor,
+            checkLongAnswer: session.mode == .interview)
+    }
+
+    private func show(_ n: LiveNudge) {
+        print("🧭 Nudge: view showing \(n.rawValue)")
+        UINotificationFeedbackGenerator().notificationOccurred(.warning)   // new
+        withAnimation { nudge = n }
+        Task {
+            try? await Task.sleep(nanoseconds: 8_000_000_000)              // was 6s
+            if nudge == n { withAnimation { nudge = nil } }
         }
     }
 

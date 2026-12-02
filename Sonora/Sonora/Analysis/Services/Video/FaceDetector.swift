@@ -8,10 +8,11 @@
 import Vision
 import UIKit
 
-struct FaceDetector {
+nonisolated struct FaceDetector {
 
     /// Finds face and returns FaceSample, or returns nil if no face is found.
-    func detectFace(in image: UIImage) throws -> FaceSample? {
+    /// `nonisolated` so the video pipeline can run it concurrently off the main actor.
+    nonisolated func detectFace(in image: UIImage) throws -> FaceSample? {
         guard let cgImage = image.cgImage else { return nil }
 
         // Ask Vision to look for a face, and tell it which way the photo is rotated
@@ -36,7 +37,7 @@ struct FaceDetector {
 
     /// Photos store which way is up, and UIKit and Vision name it differently.
     /// This converts one to the other.
-    private func visionOrientation(of image: UIImage) -> CGImagePropertyOrientation {
+    nonisolated private func visionOrientation(of image: UIImage) -> CGImagePropertyOrientation {
         switch image.imageOrientation {
         case .up: return .up
         case .upMirrored: return .upMirrored

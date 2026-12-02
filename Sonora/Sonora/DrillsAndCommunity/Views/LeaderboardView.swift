@@ -51,7 +51,6 @@ final class LeaderboardViewModel {
 struct LeaderboardView: View {
     @Environment(AuthManager.self) private var auth
     @State private var viewModel = LeaderboardViewModel()
-    @State private var profilePhoto: UIImage?
 
     var body: some View {
         ScrollView {
@@ -73,10 +72,7 @@ struct LeaderboardView: View {
         .background(HomeColor.background.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .task(id: "\(viewModel.period.rawValue)-\(viewModel.scope.rawValue)-\(auth.userID ?? "")") {
-            if let userId = auth.userID {
-                profilePhoto = ProfilePhotoStore.load(for: userId)
-                await viewModel.load(userId: userId)
-            }
+            if let userId = auth.userID { await viewModel.load(userId: userId) }
         }
         .refreshable {
             if let userId = auth.userID { await viewModel.load(userId: userId, forceRefresh: true) }
@@ -118,7 +114,7 @@ struct LeaderboardView: View {
                             if index > 0 { Divider().overlay(HomeColor.border.opacity(0.5)) }
                             let isYou = entry.userId == board.currentUser.userId
                             if isYou {
-                                LeaderboardRow(entry: entry, isYou: true, photo: profilePhoto)
+                                LeaderboardRow(entry: entry, isYou: true)
                             } else {
                                 NavigationLink {
                                     UserProfileDestination(userId: entry.userId)
@@ -131,9 +127,8 @@ struct LeaderboardView: View {
                         }
                     }
                     .padding(.vertical, 4)
-                    .background(.white, in: RoundedRectangle(cornerRadius: 18))
-                    .overlay(RoundedRectangle(cornerRadius: 18).stroke(HomeColor.border))
                     .clipShape(RoundedRectangle(cornerRadius: 18))
+                    .glassCard(cornerRadius: 18)
                 }
             }
         }
@@ -186,18 +181,11 @@ struct LeaderboardView: View {
 struct LeaderboardRow: View {
     let entry: LeaderboardEntry
     let isYou: Bool
-    var photo: UIImage? = nil
 
     var body: some View {
         HStack(spacing: 12) {
             rankBadge
-            if let photo {
-                Image(uiImage: photo)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: 36, height: 36)
-                    .clipShape(Circle())
-            } else {
+            UserAvatar(userId: entry.userId, size: 36) {
                 Text(entry.username.prefix(1).uppercased())
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(HomeColor.olive)

@@ -54,10 +54,18 @@ struct SessionFeedbackView: View {
     var videoURL: URL? = nil
     /// Extra buttons under Progress (e.g. Share / Rematch when opened from Past sessions).
     var actions: AnyView? = nil
+    /// Optional clarifying banner under the header (e.g. AI debates, which get solo
+    /// delivery feedback rather than a head-to-head winner).
+    var note: String? = nil
 
     @State private var showTranscript = false
     /// Moment to open the transcript screen on (Moments tab). Nil = Transcript tab.
     @State private var openMoment: Finding?
+    
+    /// When both are set, the view checks for partner feedback about this user.
+    var sessionID: String? = nil
+    var userID: String? = nil
+    @State private var partnerFeedback: PartnerFeedback?
 
     var body: some View {
         ScrollView {
@@ -66,9 +74,13 @@ struct SessionFeedbackView: View {
                     title: "Session feedback",
                     subtitle: "\(feedback.sessionType) · \(feedback.duration)"
                 )
+                if let note { noteBanner(note) }
                 overallCard
 
                 section("Skill breakdown") { skillCard }
+                if let partnerFeedback {
+                    section("Partner feedback") { PartnerFeedbackCard(feedback: partnerFeedback) }
+                }
                 section("Moments to review") { momentCard }
                 section("Progress") { progressCard }
                 if let actions { actions }
@@ -79,6 +91,10 @@ struct SessionFeedbackView: View {
         }
         .background(FeedbackColor.background.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
+        .task(id: sessionID) {
+            guard let sessionID, let userID else { return }
+            partnerFeedback = await PartnerFeedbackStore.latest(sessionID: sessionID, aboutUserID: userID)
+        }
         // Pinned above the home indicator; the scroll content insets itself.
         .safeAreaInset(edge: .bottom) {
             Button("Review Transcript") {
@@ -109,6 +125,23 @@ struct SessionFeedbackView: View {
         }
     }
 
+    // MARK: Note banner
+
+    private func noteBanner(_ text: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "info.circle.fill")
+                .font(.system(size: 13))
+                .foregroundStyle(FeedbackColor.orange)
+            Text(text)
+                .font(.system(size: 13))
+                .foregroundStyle(FeedbackColor.plum)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .glassCard(cornerRadius: 14, tint: FeedbackColor.apricotFill)
+    }
+
     // MARK: Overall
 
     private var overallCard: some View {
@@ -132,7 +165,7 @@ struct SessionFeedbackView: View {
         .padding(.horizontal, 18)
         .padding(.vertical, 22)
         .frame(maxWidth: .infinity)
-        .background(FeedbackColor.olive, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .glassCard(cornerRadius: 20, tint: FeedbackColor.olive)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Overall score \(feedback.overallScore) out of 100. \(comparisonText)")
     }
@@ -241,7 +274,9 @@ struct SessionFeedbackView: View {
                     .frame(height: 52)
                     .padding(.vertical, 4)
             } else {
-                Text("Not enough history yet. Complete more sessions to see your trend.")
+                Text(feedback.isLoading
+                     ? "Charting your progress…"
+                     : "Not enough history yet. Complete more sessions to see your trend.")
                     .font(.system(size: 13))
                     .foregroundStyle(FeedbackColor.plumSecondary)
             }
@@ -252,6 +287,7 @@ struct SessionFeedbackView: View {
     }
 
     private var progressAccessibilityLabel: String {
+        if feedback.recentScores.count < 2, feedback.isLoading { return "Charting your progress" }
         guard feedback.recentScores.count >= 2 else { return "Not enough history yet" }
         let direction = feedback.progressChange >= 0 ? "up" : "down"
         return "Progress over last \(feedback.recentScores.count) sessions, \(direction) \(abs(feedback.progressChange)) percent"
@@ -317,18 +353,6 @@ struct SparklineShape: Shape {
             if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
         }
         return path
-    }
-}
-
-extension Color {
-    init(hex: UInt, opacity: Double = 1) {
-        self.init(
-            .sRGB,
-            red: Double((hex >> 16) & 0xFF) / 255,
-            green: Double((hex >> 8) & 0xFF) / 255,
-            blue: Double(hex & 0xFF) / 255,
-            opacity: opacity
-        )
     }
 }
 

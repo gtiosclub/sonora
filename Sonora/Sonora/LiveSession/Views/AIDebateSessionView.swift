@@ -25,6 +25,9 @@ private enum AIDebateColor {
 
 struct AIDebateSessionView: View {
     let session: Session
+    /// Called after the feedback is reviewed, to close the whole flow back to Home.
+    /// Without it the screen just pops itself.
+    var onExit: (() -> Void)? = nil
 
     @Environment(AuthManager.self) private var auth
     @Environment(\.dismiss) private var dismiss
@@ -106,7 +109,7 @@ struct AIDebateSessionView: View {
             NavigationStack {
                 LiveSessionAnalysisView(session: session, userID: userID) {
                     showAnalysis = false
-                    dismiss()
+                    if let onExit { onExit() } else { dismiss() }
                 }
             }
         }

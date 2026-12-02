@@ -11,34 +11,57 @@ import Observation
 @Observable
 final class HomeViewModel {
     private(set) var progress: UserProgress?
-    private(set) var skillProfile: SkillProfile?
-    /// The three most-recent completed sessions (newest first).
-    private(set) var recentSessions: [Session] = []
+    /// The user's most recent scored session, the same one the Progress tab's
+    /// "latest" skills show. nil until loaded, or when no session has been scored.
+    private(set) var latestScores: SessionSkillScore?
     /// Completed sessions, counted from the same list Past sessions shows.
     private(set) var completedSessionCount: Int = 0
 
-    /// Convenience: the single most-recent session (used by legacy callers).
-    var recentSession: Session? { recentSessions.first }
-
     func load(userId: String) async {
+        // Home is rebuilt (new view model) each time the tab is selected. Show the
+        // last-loaded numbers right away instead of zeros, then refresh below.
+        seedFromCache(userId: userId)
+
         async let progress = try? UserProgressService.fetch(for: userId)
-        // Old SkillProfile docs may not decode; fall back to the sign-up defaults (same as UserProgressService)
-        async let skillProfile = (try? SkillProfileService.fetch(for: userId)) ?? SkillProfile.makeNew(userId: userId)
+        // Same source as the Progress tab, so Home's skill scores match it.
+        async let scores = try? SessionScoreHistoryStore().history(forUserID: userId)
         async let completed = try? SessionHistoryService.fetchCompletedSessions(userID: userId)
 
-        let (fetchedProgress, fetchedProfile, fetchedSessions) = await (progress, skillProfile, completed)
+        let (fetchedProgress, fetchedScores, fetchedSessions) = await (progress, scores, completed)
 
         self.progress = fetchedProgress
-        self.skillProfile = fetchedProfile
-        self.recentSessions = Array((fetchedSessions ?? []).prefix(3))   // newest first
+        if let fetchedScores { self.latestScores = fetchedScores.last }   // oldest first
         // Count from the live session list; fall back to the stored count if the fetch failed (e.g. offline).
         self.completedSessionCount = fetchedSessions?.count ?? fetchedProgress?.completedSessions ?? 0
+
+        saveToCache(userId: userId)
     }
 
+    // MARK: - Cross-visit cache
+    // Keeps the last load per user so a freshly created view model paints the correct
+    // numbers immediately; `load` then refreshes and re-caches.
+    private struct Snapshot {
+        var progress: UserProgress?
+        var latestScores: SessionSkillScore?
+        var completedSessionCount: Int
+    }
+    private static var cache: [String: Snapshot] = [:]
+
+    private func seedFromCache(userId: String) {
+        guard let snap = Self.cache[userId] else { return }
+        progress = snap.progress
+        latestScores = snap.latestScores
+        completedSessionCount = snap.completedSessionCount
+    }
+
+    private func saveToCache(userId: String) {
+        Self.cache[userId] = Snapshot(progress: progress, latestScores: latestScores,
+                                      completedSessionCount: completedSessionCount)
+    }
+
+    /// The latest session's scored skills (unscored Content left out).
     private var allSkills: [(name: String, score: Int)] {
-        guard let p = skillProfile else { return [] }
-        return [("Content", p.content.score), ("Clarity", p.clarity.score),
-                ("Confidence", p.confidence.score), ("Engagement", p.engaging.score)]
+        latestScores?.namedScores ?? []
     }
 
     /// The highest-scoring skill, for the lead progress card

@@ -17,13 +17,11 @@ struct ProfileView: View {
     @State private var showNotifications = false
     @State private var showFriends = false
     @State private var pendingRequests = 0
-    @State private var profilePhoto: UIImage?
-    @State private var sharingBadge: AchievementDefinition?
+    /// The badge whose details are open (nil = none).
+    @State private var selectedBadge: AchievementDefinition?
     @State private var showDrillHistory = false
     @State private var showSessionHistory = false
     /// Which topic list the "Add topic" prompt adds to (nil = prompt closed).
-    @State private var addingTopicTo: ProfileViewModel.TopicList?
-    @State private var newTopic = ""
 
     init(viewModel: ProfileViewModel, friendshipService: FriendshipServicing,
          postService: (any PostServicing)? = nil) {
@@ -55,19 +53,11 @@ struct ProfileView: View {
 
                 ProfileBody(
                     data: displayData,
-                    photo: profilePhoto,
                     onFriendsTapped: { showFriends = true },
-                    onAddMastered: { startAddingTopic(to: .mastered) },
-                    onAddChallenging: { startAddingTopic(to: .challenging) },
-                    onRemoveMastered: { topic in
-                        Task { await viewModel.removeTopic(topic, from: .mastered) }
-                    },
-                    onRemoveChallenging: { topic in
-                        Task { await viewModel.removeTopic(topic, from: .challenging) }
-                    },
                     onDrillsTapped: { showDrillHistory = true },
                     onSessionsTapped: { showSessionHistory = true },
-                    onViewProgress: { viewModel.viewProgressTapped() }
+                    onViewProgress: { viewModel.viewProgressTapped() },
+                    onEditBio: { viewModel.editProfileTapped() }
                 ) { }
 
                 if !viewModel.skillAverages.isEmpty {
@@ -102,9 +92,7 @@ struct ProfileView: View {
                         }
                         .padding(12)
                         .foregroundStyle(ProfilePalette.deepPlum)
-                        .background(RoundedRectangle(cornerRadius: 16).fill(ProfilePalette.cardFill))
-                        .overlay(RoundedRectangle(cornerRadius: 16)
-                            .strokeBorder(ProfilePalette.lavender, lineWidth: 1))
+                        .glassCard(cornerRadius: 16)
                     }
                 }
 
@@ -118,40 +106,29 @@ struct ProfileView: View {
                             DrillHistoryView()
                         }
                     }
-                    .background(RoundedRectangle(cornerRadius: 16).fill(ProfilePalette.cardFill))
-                    .overlay(RoundedRectangle(cornerRadius: 16)
-                        .strokeBorder(ProfilePalette.lavender, lineWidth: 1))
+                    .glassCard(cornerRadius: 16)
                 }
 
                 ProfileSection(title: "Badges:") {
-                    if postService != nil {
-                        Text("Tap a badge you've earned to share it.")
-                            .font(.caption)
-                            .foregroundStyle(ProfilePalette.secondaryText)
-                    }
+                    Text("Tap a badge to see how to earn it\(postService != nil ? ", or share one you've earned" : "").")
+                        .font(.caption)
+                        .foregroundStyle(ProfilePalette.secondaryText)
                     ForEach([AchievementDefinition.Category.drills, .sessions, .streak], id: \.self) { category in
                         Text(badgeHeading(category))
                             .font(.footnote.weight(.semibold))
                             .foregroundStyle(ProfilePalette.secondaryText)
-                        if category == .streak {
-                            Text("Kept while your daily drill streak lasts.")
-                                .font(.caption)
-                                .foregroundStyle(ProfilePalette.secondaryText)
-                        }
 
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 72))], spacing: 12) {
                             ForEach(viewModel.allBadges.filter { $0.category == category }) { badge in
                                 let earned = viewModel.isEarned(badge)
                                 Button {
-                                    sharingBadge = badge
+                                    selectedBadge = badge
                                 } label: {
-                                    BadgeView(emoji: badge.emoji,
-                                              name: badge.name,
-                                              earned: earned)
+                                    BadgeView(badge: badge, earned: earned)
                                 }
                                 .buttonStyle(.plain)
-                                .disabled(!earned || postService == nil)
-                                .accessibilityHint(earned && postService != nil ? "Shares this badge with your friends" : "")
+                                .accessibilityValue(earned ? "Earned" : "Not earned")
+                                .accessibilityHint(earned ? "Shows when you earned it" : "Shows how to earn it")
                             }
                         }
                     }
@@ -178,23 +155,6 @@ struct ProfileView: View {
         }
         .navigationDestination(isPresented: $showDrillHistory) { DrillHistoryView() }
         .navigationDestination(isPresented: $showSessionHistory) { SessionHistoryView() }
-        .alert(
-            addingTopicTo == .challenging ? "Add a challenging topic" : "Add a mastered topic",
-            isPresented: Binding(
-                get: { addingTopicTo != nil },
-                set: { if !$0 { addingTopicTo = nil } }
-            )
-        ) {
-            TextField("Topic", text: $newTopic)
-            Button("Cancel", role: .cancel) { addingTopicTo = nil }
-            Button("Add") {
-                if let list = addingTopicTo {
-                    let topic = newTopic
-                    Task { await viewModel.addTopic(topic, to: list) }
-                }
-                addingTopicTo = nil
-            }
-        }
         // new destinations
         .navigationDestination(isPresented: $showSettings) {
             SettingsView(initials: viewModel.initials,
@@ -209,36 +169,30 @@ struct ProfileView: View {
                             service: friendshipService)
         }
         .onChange(of: showNotifications) { _, isOpen in if !isOpen { refreshCounts() } }
-        // Opt-in sharing: an earned badge opens the composer with the badge attached.
-        .sheet(item: $sharingBadge) { badge in
-            if let postService {
-                NewPostView(
-                    postService: postService,
-                    title: "Share badge",
-                    draft: NewPost(content: "", kind: .badgeEarned,
-                                   snapshot: "\(badge.emoji) \(badge.name)", badgeId: badge.id)
-                ) { _ in }
-            }
+        // How to earn it, when it was earned, and (if earned) sharing it.
+        .sheet(item: $selectedBadge) { badge in
+            BadgeDetailView(badge: badge,
+                            earned: viewModel.isEarned(badge),
+                            earnedAt: viewModel.earnedDate(for: badge),
+                            progress: viewModel.progress(for: badge),
+                            postService: postService)
         }
         .onChange(of: showFriends) { _, isOpen in if !isOpen { refreshCounts() } }
         .task {
             await viewModel.load()
             await viewModel.loadFriendCount()
             await loadPending()
-            profilePhoto = ProfilePhotoStore.load(for: viewModel.profile.id)
         }
         .refreshable {
             await viewModel.load()
             await viewModel.loadFriendCount()
             await loadPending()
         }
-        .onChange(of: viewModel.showEditProfile) { _, showing in
-            if !showing { profilePhoto = ProfilePhotoStore.load(for: viewModel.profile.id) }
-        }
     }
 
     private var displayData: ProfileDisplayData {
         ProfileDisplayData(
+            userId: viewModel.profile.id,
             displayName: viewModel.displayName,
             pronouns: "",
             initials: viewModel.initials,
@@ -248,15 +202,9 @@ struct ProfileView: View {
             level: viewModel.levelText,
             xpProgress: viewModel.xpProgressText,
             streak: viewModel.streakText,
-            bio: viewModel.bio,
-            mastered: viewModel.masteredTopics,
-            challenging: viewModel.challengingTopics
+            speakingTime: viewModel.speakingTimeText,
+            bio: viewModel.bio
         )
-    }
-
-    private func startAddingTopic(to list: ProfileViewModel.TopicList) {
-        newTopic = ""
-        addingTopicTo = list
     }
 
     private func refreshCounts() {

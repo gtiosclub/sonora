@@ -31,14 +31,30 @@ enum DrillSkill: String, CaseIterable, Identifiable {
     }
 
     /// The four skills from weakest to strongest, by the user's SkillProfile scores.
+    /// Content goes last while nothing has scored it (its value is a placeholder).
     static func ranked(in profile: SkillProfile) -> [DrillSkill] {
-        let scores: [(DrillSkill, Int)] = [
-            (.content, profile.content.score),
+        ranked([
+            (.content, (profile.contentScored ?? true) ? profile.content.score : nil),
             (.clarity, profile.clarity.score),
             (.confidence, profile.confidence.score),
             (.engagement, profile.engaging.score),
-        ]
-        return scores.sorted { $0.1 < $1.1 }.map(\.0)
+        ])
+    }
+
+    /// The four skills from weakest to strongest, by one session's scores.
+    /// Content saved as 0 wasn't scored, so it goes last.
+    static func ranked(in score: SessionSkillScore) -> [DrillSkill] {
+        ranked([
+            (.content, score.content.score > 0 ? score.content.score : nil),
+            (.clarity, score.clarity.score),
+            (.confidence, score.confidence.score),
+            (.engagement, score.engagement.score),
+        ])
+    }
+
+    /// Scored skills lowest first, then unscored ones.
+    private static func ranked(_ scores: [(DrillSkill, Int?)]) -> [DrillSkill] {
+        scores.sorted { ($0.1 ?? .max) < ($1.1 ?? .max) }.map(\.0)
     }
 }
 

@@ -13,7 +13,7 @@ import SwiftUI
 /// Colors sampled from the session-feedback Figma. Close to `HomeColor`, but the
 /// greens are the darker olive used on the score card and skill bars.
 enum FeedbackColor {
-    static let background    = Color(hex: 0xFBFAF5)   // cream page
+    static let background    = Color(hex: 0xFFFDF7)   // cream page
     static let card          = Color.white
     static let cardBorder    = Color(hex: 0xD3D2E6)   // soft lavender outline
     static let divider       = Color(hex: 0xE6E5EC)
@@ -127,11 +127,7 @@ private struct FeedbackCardModifier: ViewModifier {
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(FeedbackColor.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .stroke(FeedbackColor.cardBorder, lineWidth: 1)
-            )
+            .glassCard(cornerRadius: 18)
     }
 }
 

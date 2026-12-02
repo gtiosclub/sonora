@@ -28,8 +28,8 @@ struct LoginView: View {
 
                 VStack(spacing: 6) {
                     Text(isSigningUp ? "Join Sonora" : "Welcome back")
-                        .font(.largeTitle.weight(.bold))
-                        .foregroundStyle(ProfilePalette.deepPlum)
+                        .font(.system(size: 28, weight: .bold))
+                        .foregroundStyle(HomeColor.purple)
                         .multilineTextAlignment(.center)
                     Text(isSigningUp
                          ? "Create an account to start practicing."
@@ -120,7 +120,6 @@ struct LoginView: View {
             .padding(.bottom, 32)
         }
         .scrollDismissesKeyboard(.interactively)
-        .fontDesign(.rounded)
         .foregroundStyle(ProfilePalette.primaryText)
         .background(ProfilePalette.softBeige.ignoresSafeArea())
         .preferredColorScheme(.light)

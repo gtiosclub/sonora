@@ -236,18 +236,24 @@ final class SavedSessionAnalysisModel {
         }
         let speechType = session.mode.speechType
 
+        // Interview/speech are scored on this user's own turn only: key the caches per-user
+        // and trim the clip to their speaking window (nil → whole clip).
+        let cacheUserID = SessionStructure.isPerUserScored(session) ? userID : nil
+        let window = SessionStructure.speakingWindow(for: userID, in: session)
+
         // This user's own clip (scores should be about them, not the merged call),
         // falling back to the session's main recording.
         let recordingPath = session.videos?[userID] ?? session.video
         async let download = Self.downloadRecording(recordingPath)
-        async let cachedTranscript = try? await TranscriptStore().load(sessionID: session.id)
-        async let history = (try? await SessionScoreHistoryStore().history(forUserID: userID)) ?? []
+        async let cachedTranscript = try? await TranscriptStore().load(sessionID: session.id, userID: cacheUserID)
+        async let history = (try? await SessionScoreHistoryStore().overallHistory(forUserID: userID)) ?? []
 
         // Earlier sessions only, so "points from your last" compares to the one before this.
         let allScores = await history
-        let earlier = allScores.firstIndex { $0.id == session.id }
+        let earlier = allScores.firstIndex { $0.sessionID == session.id }
             .map { Array(allScores[..<$0]) } ?? allScores
-        let pastOveralls = earlier.map { SessionReviewModel.overall(of: $0, speechType: speechType) }
+        // Each earlier session scored with its own type (SessionScorer.overall).
+        let pastOveralls = earlier.map { Double($0.overall) }
 
         // 1. Already analyzed: show the saved scores. Moments come from the cached
         //    transcript, since only the scores and summary are saved.
@@ -263,7 +269,9 @@ final class SavedSessionAnalysisModel {
                     report: report,
                     overall: SessionScorer.overall(for: report.scores, speechType: speechType)),
                  session: session, pastOveralls: pastOveralls)
-            videoURL = await download
+            // Trim the played clip to the turn so it lines up with the per-turn transcript
+            // and findings above.
+            videoURL = await Self.trimmed(download, to: window)
             return
         }
 
@@ -273,19 +281,29 @@ final class SavedSessionAnalysisModel {
             return
         }
         phase = .analyzing
-        guard let video = await download else {
+        guard let rawVideo = await download else {
             phase = .failed("Couldn't download this session's recording.")
             return
         }
+        let video = await Self.trimmed(rawVideo, to: window) ?? rawVideo
         videoURL = video
         do {
             let result = try await SessionAnalyzer()
-                .analyze(videoURL: video, speechType: speechType, sessionID: session.id)
+                .analyze(videoURL: video, speechType: speechType, sessionID: session.id, userID: cacheUserID)
             show(result, session: session, pastOveralls: pastOveralls)
-            await SessionReviewModel.persist(result.report, sessionID: session.id, userID: userID)
+            await SessionReviewModel.persist(result.report, sessionID: session.id, userID: userID,
+                                             perUser: cacheUserID != nil)
         } catch {
             phase = .failed("Couldn't analyze this session: \(error.localizedDescription)")
         }
+    }
+
+    /// Trims a downloaded clip to a speaking-turn window; returns it unchanged when there's
+    /// no window (whole-clip session) and nil when there was no clip to download.
+    private static func trimmed(_ url: URL?, to window: ClosedRange<TimeInterval>?) async -> URL? {
+        guard let url else { return nil }
+        guard let window else { return url }
+        return (try? await MediaTrimmer.trim(url, to: window)) ?? url
     }
 
     private func show(_ result: SessionAnalyzer.Result, session: Session, pastOveralls: [Double]) {

@@ -15,6 +15,8 @@ struct EditProfileView: View {
 
     @State private var selectedItem: PhotosPickerItem?
     @State private var profilePhoto: UIImage?
+    @State private var isUploadingPhoto = false
+    @State private var photoError: String?
 
     init(viewModel: EditProfileViewModel) {
         _viewModel = StateObject(wrappedValue: viewModel)
@@ -100,14 +102,41 @@ struct EditProfileView: View {
             .accessibilityLabel("Change photo")
             .offset(x: -6, y: -6)
         }
-        .onAppear { profilePhoto = ProfilePhotoStore.load(for: viewModel.userId) }
+        .overlay {
+            if isUploadingPhoto {
+                ProgressView()
+                    .tint(.white)
+                    .frame(width: 44, height: 44)
+                    .background(Circle().fill(.black.opacity(0.35)))
+            }
+        }
+        .task {
+            profilePhoto = ProfilePhotoService.cached(for: viewModel.userId)
+                ?? ProfilePhotoStore.load(for: viewModel.userId)
+            if let remote = await ProfilePhotoService.photo(for: viewModel.userId) { profilePhoto = remote }
+        }
+        .alert("Couldn't save your photo", isPresented: Binding(
+            get: { photoError != nil },
+            set: { if !$0 { photoError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(photoError ?? "")
+        }
         .onChange(of: selectedItem) { _, item in
             Task {
                 guard let item,
                       let data = try? await item.loadTransferable(type: Data.self),
                       let image = UIImage(data: data) else { return }
                 profilePhoto = image
-                ProfilePhotoStore.save(image, for: viewModel.userId)
+                isUploadingPhoto = true
+                defer { isUploadingPhoto = false }
+                do {
+                    try await ProfilePhotoService.upload(image, userId: viewModel.userId)
+                } catch {
+                    print("Profile photo upload failed: \(error)")
+                    photoError = "It's saved on this phone, but friends won't see it yet. Check your connection and pick it again."
+                }
             }
         }
     }

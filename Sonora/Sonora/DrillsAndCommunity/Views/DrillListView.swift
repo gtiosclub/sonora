@@ -70,16 +70,19 @@ extension Session.Mode {
 }
 
 extension Session {
+    /// The session's prompt, else a short AI-generated title (SessionTitles), else
+    /// "Interview practice" style fallback.
     var displayPrompt: String {
-        let text = (prompt ?? "Untitled \(mode.title.lowercased())").trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        let saved = (prompt ?? "").trimmingCharacters(in: CharacterSet(charactersIn: ". ").union(.whitespacesAndNewlines))
+        let text = saved.isEmpty || saved.lowercased() == "unknown"
+            ? (SessionTitles.cached(for: id) ?? "\(mode.title) practice")
+            : saved
         return text.prefix(1).uppercased() + text.dropFirst()
     }
 
     var detailLine: String {
         var parts = [(startTime ?? createdAt).formatted(.dateTime.month(.abbreviated).day())]
-        if let durationSeconds {
-            parts.append("\(Int(durationSeconds) / 60) min")
-        }
+        if let length = durationText { parts.append(length) }
         switch mode {
         case .debate: parts.append(opponentType == .ai ? "vs AI" : "vs peer")
         case .interview: parts.append(opponentType == .ai ? "AI interviewer" : "Peer interviewer")
@@ -87,16 +90,24 @@ extension Session {
         }
         return parts.joined(separator: " · ")
     }
+
+    /// "45 sec" / "6 min". Nil when unknown or clearly wrong (a session left open and
+    /// completed much later can record days, so anything over 3 hours is hidden).
+    var durationText: String? {
+        guard let seconds = durationSeconds, seconds >= 1, seconds <= 3 * 3600 else { return nil }
+        return seconds < 60 ? "\(Int(seconds)) sec" : "\(Int(seconds) / 60) min"
+    }
 }
 
 extension SessionSkillScore {
+    /// The scored skills by name. Content saved as 0 wasn't scored, so it's left out
+    /// (otherwise it would always look like the weakest skill).
     var namedScores: [(name: String, score: Int)] {
-        [
-            ("Content", content.score),
-            ("Clarity", clarity.score),
-            ("Confidence", confidence.score),
-            ("Engagement", engagement.score),
-        ]
+        var list: [(name: String, score: Int)] = []
+        if content.score > 0 { list.append(("Content", content.score)) }
+        list += [("Clarity", clarity.score), ("Confidence", confidence.score),
+                 ("Engagement", engagement.score)]
+        return list
     }
 
     var weakest: (name: String, score: Int)? {

@@ -67,11 +67,7 @@ struct BadgeUnlockedView: View {
                 .padding(.top, 8)
             }
             .padding(28)
-            .background(.white, in: RoundedRectangle(cornerRadius: 28))
-            .overlay(
-                RoundedRectangle(cornerRadius: 28)
-                    .strokeBorder(HomeColor.lavender, lineWidth: 2)
-            )
+            .glassCard(cornerRadius: 28)
             .padding(.horizontal, 24)
 
             Spacer()
@@ -81,14 +77,7 @@ struct BadgeUnlockedView: View {
     }
 
     private var badgeRibbon: some View {
-        Text(badge.emoji)
-            .font(.system(size: 48))
-            .frame(width: 80, height: 80)
-            .background(
-                Circle()
-                    .fill(HomeColor.yellow)
-                    .overlay(Circle().strokeBorder(HomeColor.orange.opacity(0.3), lineWidth: 2))
-            )
+        BadgeMedallion(badge: badge, size: 96)
     }
 
     private var xpPill: some View {
@@ -109,10 +98,10 @@ struct BadgeUnlockedView: View {
 #Preview {
     BadgeUnlockedView(
         badge: AchievementDefinition(
-            id: "drills_5", name: "7 Day Streak",
-            description: "You practiced 7 days in a row.",
-            emoji: "📅", artworkName: "",
-            category: .streak, target: 7
+            id: "streak-10", name: "10-Day Streak",
+            description: "Drill 10 days in a row",
+            emoji: AchievementCatalog.streakEmoji(days: 10), artworkName: "",
+            category: .streak, target: 10
         ),
         xpEarned: 50,
         onKeepGoing: {}

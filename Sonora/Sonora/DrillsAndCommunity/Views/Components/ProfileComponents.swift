@@ -53,11 +53,7 @@ struct ProfileCard<Content: View>: View {
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color(.systemBackground)))
-            .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(Color(.systemGray5), lineWidth: 2)
-            )
+            .glassCard(cornerRadius: 18)
     }
 }
 
@@ -123,6 +119,8 @@ extension ScreenHeader where Trailing == EmptyView {
 
 // MARK: - Profile Photo Store
 
+import FirebaseFirestore
+
 enum ProfilePhotoStore {
     private static func fileURL(for userId: String) -> URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -137,6 +135,31 @@ enum ProfilePhotoStore {
     static func load(for userId: String) -> UIImage? {
         guard let data = try? Data(contentsOf: fileURL(for: userId)) else { return nil }
         return UIImage(data: data)
+    }
+
+    static func upload(_ image: UIImage, for userId: String) async {
+        let thumb = thumbnail(image)
+        guard let data = thumb.jpegData(compressionQuality: 0.6) else { return }
+        let base64 = data.base64EncodedString()
+        try? await Firestore.firestore().collection("Users").document(userId)
+            .setData(["profilePhoto": base64], merge: true)
+    }
+
+    static func fetchAndCache(for userId: String) async -> UIImage? {
+        guard let doc = try? await Firestore.firestore().collection("Users").document(userId).getDocument(),
+              let base64 = doc.get("profilePhoto") as? String,
+              let data = Data(base64Encoded: base64),
+              let image = UIImage(data: data) else { return nil }
+        save(image, for: userId)
+        return image
+    }
+
+    private static func thumbnail(_ image: UIImage, maxSize: CGFloat = 200) -> UIImage {
+        let scale = min(maxSize / image.size.width, maxSize / image.size.height, 1)
+        let newSize = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+        return UIGraphicsImageRenderer(size: newSize).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: newSize))
+        }
     }
 }
 
@@ -370,20 +393,15 @@ struct SkillProgressRow: View {
 
 // MARK: - Badge View
 struct BadgeView: View {
-    let emoji: String
-    let name: String
+    let badge: AchievementDefinition
     let earned: Bool
 
     var body: some View {
         VStack(spacing: 4) {
-            Text(emoji)
-                .font(.system(size: 30))
-                .frame(width: 56, height: 56)
-                .background(Circle().fill(Color(.secondarySystemBackground)))
-                .saturation(earned ? 1 : 0)
-                .opacity(earned ? 1 : 0.35)
-            Text(name)
+            BadgeMedallion(badge: badge, earned: earned, size: 60)
+            Text(badge.name)
                 .font(.caption2)
+                .foregroundStyle(earned ? ProfilePalette.primaryText : ProfilePalette.secondaryText)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
         }

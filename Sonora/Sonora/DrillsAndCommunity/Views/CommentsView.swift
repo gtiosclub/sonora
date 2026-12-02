@@ -86,7 +86,9 @@ struct CommentsView: View {
 
     private func commentRow(_ comment: Comment) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            InitialsAvatar(name: comment.authorName, size: 32, fill: HomeColor.lavender)
+            UserAvatar(userId: comment.userId, size: 32) {
+                InitialsAvatar(name: comment.authorName, size: 32, fill: HomeColor.lavender)
+            }
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(comment.userId == currentUserId ? "You" : comment.authorName)

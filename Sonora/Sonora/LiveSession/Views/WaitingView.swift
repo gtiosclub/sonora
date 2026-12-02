@@ -25,6 +25,7 @@ struct WaitingView: View {
     @State private var queueListener: ListenerRegistration?
     @State private var listenerError: String?
     @State private var routedSessionId: String?
+    @State private var tip = ""
 
     private let matchingDeadline = 120
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
@@ -86,7 +87,7 @@ struct WaitingView: View {
                             Color(red: 36.0 / 255, green: 36.0 / 255, blue: 36.0 / 255)
                         )
 
-                    Text("Tip: Speak slightly slower than you think you need to!")
+                    Text("Tip: \(tip)")
                         .font(.system(size: 20))
                         .foregroundColor(
                             Color(red: 36.0 / 255, green: 36.0 / 255, blue: 36.0 / 255)
@@ -96,10 +97,7 @@ struct WaitingView: View {
                 .padding(.horizontal, 24)
                 .padding(.vertical, 26)
                 .frame(maxWidth: .infinity)
-                .background(
-                    Color(red: 196.0 / 255, green: 195.0 / 255, blue: 227.0 / 255)
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 28))
+                .glassCard(cornerRadius: 28, tint: Color(red: 196.0 / 255, green: 195.0 / 255, blue: 227.0 / 255))
 
                 Spacer()
 
@@ -144,6 +142,7 @@ struct WaitingView: View {
             Task { await matchBestAvailableCandidate() }
         }
         .onAppear {
+            if tip.isEmpty { tip = WaitingTips.next(for: mode) }
             isWaiting = true
             elapsedSeconds = max(0, Int(Date().timeIntervalSince(matchingStartedAt)))
             startListeningForSession()
@@ -354,5 +353,53 @@ struct WaitingView: View {
                 }
             }
         }
+    }
+}
+
+// MARK: - Tips
+
+/// Speaking tips shown while waiting for a match. A different one is picked
+/// each time the waiting screen opens, never repeating the last one shown.
+private enum WaitingTips {
+    private static var lastTip: String?
+
+    private static let general = [
+        "Speak slightly slower than you think you need to!",
+        "Pause instead of saying \"um\". Silence sounds confident.",
+        "Take a deep breath before you start speaking.",
+        "Lead with your main point, then back it up.",
+        "Vary your pitch to keep your listener engaged.",
+        "Short sentences are easier to follow than long ones.",
+        "Smile while you talk. People can hear it in your voice.",
+    ]
+
+    private static func specific(to mode: Session.Mode) -> [String] {
+        switch mode {
+        case .interview:
+            [
+                "Use STAR: Situation, Task, Action, Result.",
+                "Have a specific example ready for every answer.",
+                "It's okay to take a moment to think before answering.",
+            ]
+        case .debate:
+            [
+                "Signpost your points: \"First... Second... Finally...\"",
+                "Attack the argument, not the person.",
+                "Jot down your opponent's main claims as they speak.",
+            ]
+        case .speech:
+            [
+                "Open with a hook: a question, story, or surprising fact.",
+                "Tell them what you'll say, say it, then sum it up.",
+                "End with one clear takeaway for your audience.",
+            ]
+        }
+    }
+
+    static func next(for mode: Session.Mode) -> String {
+        let pool = (general + specific(to: mode)).filter { $0 != lastTip }
+        let tip = pool.randomElement() ?? general[0]
+        lastTip = tip
+        return tip
     }
 }

@@ -34,17 +34,26 @@ enum XPService {
         drillXP(improvement: drill.improvement)
     }
 
-    /// Session (4 scores): 50 * (avg of scores + avg improvement over all 4 scores)
+    /// Session: 50 * (avg of the scored skills + avg improvement on them)
     /// Improvement = session score minus the user's current SkillProfile score for that skill.
+    /// Content saved as 0 wasn't scored, so it's left out of both averages; it's also
+    /// left out of the improvement while the profile has no real Content score yet.
     static func sessionXP(scores: SessionSkillScore, previous: SkillProfile) -> Int {
-        let pairs = [
-            (scores.content.score, previous.content.score),
+        let contentScored = scores.content.score > 0
+        var scored = [scores.engagement.score, scores.clarity.score, scores.confidence.score]
+        var pairs = [
             (scores.engagement.score, previous.engaging.score),
             (scores.clarity.score, previous.clarity.score),
             (scores.confidence.score, previous.confidence.score)
         ]
-        let avgScore = Double(pairs.map(\.0).reduce(0, +)) / 4 / scoreScale
-        let avgImprovement = Double(pairs.map { $0.0 - $0.1 }.reduce(0, +)) / 4 / scoreScale
+        if contentScored {
+            scored.append(scores.content.score)
+            if previous.contentScored ?? true {
+                pairs.append((scores.content.score, previous.content.score))
+            }
+        }
+        let avgScore = Double(scored.reduce(0, +)) / Double(scored.count) / scoreScale
+        let avgImprovement = Double(pairs.map { $0.0 - $0.1 }.reduce(0, +)) / Double(pairs.count) / scoreScale
 
         let xp = 50 * (avgScore + avgImprovement)
         return max(0, Int(xp.rounded()))

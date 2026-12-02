@@ -8,7 +8,7 @@ enum RecordingUploader {
 
     struct UploadError: Error { let status: Int; let body: String }
 
-    static func upload(file: URL, path: String) async throws {
+    static func upload(file: URL, path: String, contentType: String = "video/mp4") async throws {
         let encodedPath = path
             .split(separator: "/")
             .map { $0.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? String($0) }
@@ -19,7 +19,7 @@ enum RecordingUploader {
         )
         request.httpMethod = "POST"
         request.setValue(key, forHTTPHeaderField: "apikey")
-        request.setValue("video/mp4", forHTTPHeaderField: "Content-Type")
+        request.setValue(contentType, forHTTPHeaderField: "Content-Type")
         request.timeoutInterval = 120
 
         let (data, response) = try await URLSession.shared.upload(for: request, fromFile: file)
@@ -78,14 +78,32 @@ enum RecordingFinisher {
                 .forEach { try? FileManager.default.removeItem(at: $0) }
         }
 
+        let sessionRef = Firestore.firestore().collection("Sessions").document(sessionID)
         var updates: [String: String] = [:]
 
-        // 1 and 2: individual files (each upload is independent, so one failure doesn't block the rest)
+        // Record each clip's start time up front (before the slow uploads/analysis), so the
+        // foreground review screens can map a turn boundary into each clip and analyze only
+        // the speaker's turn. Written as dotted paths so they merge into the map.
+        var starts: [String: Any] = [:]
+        if let me = myID, let ls = files.localStart { starts["recordingStarts.\(me)"] = Timestamp(date: ls) }
+        if let other = opponentID, let rs = files.remoteStart { starts["recordingStarts.\(other)"] = Timestamp(date: rs) }
+        if !starts.isEmpty {
+            do { try await sessionRef.updateData(starts) }
+            catch { print("Firestore recordingStarts update failed:", error) }
+        }
+
+        // 1 and 2: individual files (each upload is independent, so one failure doesn't block the rest).
+        // Each clip's `videos.{uid}` path is written to Firestore as soon as it finishes
+        // uploading — BEFORE the slow merge/re-encode below — so the other debater's
+        // `awaitDebateVideoPaths` can resolve and start downloading without waiting for it.
         if let f = files.local, let me = myID {
             let path = "\(sessionID)/\(me).mp4"
             do {
                 try await RecordingUploader.upload(file: f, path: path)
                 updates["videos.\(me)"] = path
+                do {
+                    try await sessionRef.updateData(["videos.\(me)": path])
+                } catch { print("Firestore clip-path update failed (me):", error) }
             } catch { print("Upload failed (me):", error) }
         }
         if let f = files.remote, let other = opponentID {
@@ -93,6 +111,9 @@ enum RecordingFinisher {
             do {
                 try await RecordingUploader.upload(file: f, path: path)
                 updates["videos.\(other)"] = path
+                do {
+                    try await sessionRef.updateData(["videos.\(other)": path])
+                } catch { print("Firestore clip-path update failed (partner):", error) }
             } catch { print("Upload failed (partner):", error) }
         }
 
@@ -112,24 +133,72 @@ enum RecordingFinisher {
             updates["video"] = mine
         }
 
-        guard !updates.isEmpty else { return }
-        do {
-            try await Firestore.firestore().collection("Sessions")
-                .document(sessionID).updateData(updates)
-        } catch { print("Firestore update failed:", error) }
+        // Write the merged `video` path (and re-assert the clip paths; cheap and idempotent).
+        if !updates.isEmpty {
+            do {
+                try await sessionRef.updateData(updates)
+            } catch { print("Firestore update failed:", error) }
+        }
 
         // Run analysis on the user's local video before defer deletes it.
         // AnalysisReportStore.save persists scores AND awards XP/achievements.
-        if let localVideo = files.local, let userId = myID {
+        // Debates skip this: DebateAnalyzer owns debate scoring (and XP is recorded via
+        // AnalysisReportStore.saveDebate), so running a solo analyze here is redundant work.
+        if mode != .debate, let localVideo = files.local, let userId = myID {
+            // Interview/speech are scored on the user's own turn only, so trim this user's
+            // clip to their speaking window and key the caches per-user (both participants
+            // produce a different report from the same session).
+            let ctx = await turnContext(sessionRef: sessionRef, userID: userId,
+                                        mode: mode, clipStart: files.localStart)
+            let cacheUserID = ctx.perUser ? userId : nil
+            let clip: URL
+            if let window = ctx.window {
+                clip = (try? await MediaTrimmer.trim(localVideo, to: window)) ?? localVideo
+            } else {
+                clip = localVideo
+            }
             do {
                 let result = try await SessionAnalyzer()
-                    .analyze(videoURL: localVideo, speechType: mode.speechType,
-                             sessionID: sessionID)
+                    .analyze(videoURL: clip, speechType: mode.speechType,
+                             sessionID: sessionID, userID: cacheUserID)
+                // Cache the full report so the feedback screen reuses this analysis
+                // instead of re-running the Vision + Content/Summary pipelines a second
+                // time (two analyses at once contend for the Neural Engine and make both
+                // slower). The foreground waits for this in SessionReviewModel.
+                try? await SessionReportStore().save(result, sessionID: sessionID, userID: cacheUserID)
                 try await AnalysisReportStore()
-                    .save(result.report, sessionID: sessionID, userID: userId)
+                    .save(result.report, sessionID: sessionID, userID: userId, perUser: ctx.perUser)
             } catch {
                 print("Session analysis failed:", error)
             }
+            // Remove the trimmed temp clip (the originals are handled by the defer above).
+            if clip != localVideo { try? FileManager.default.removeItem(at: clip) }
         }
+    }
+
+    /// Resolves whether this session is scored per-participant (interview/speech, human,
+    /// two people) and, if so, this user's clip-relative speaking window. Reads the
+    /// authoritative final session fields; falls back to whole-clip analysis on any gap.
+    private static func turnContext(
+        sessionRef: DocumentReference, userID: String,
+        mode: Session.Mode, clipStart: Date?
+    ) async -> (perUser: Bool, window: ClosedRange<TimeInterval>?) {
+        guard let data = try? await sessionRef.getDocument().data() else { return (false, nil) }
+        let participants = data["participants"] as? [String] ?? []
+        let opponentType = (data["opponentType"] as? String)
+            .flatMap(Session.OpponentType.init(rawValue:)) ?? .human
+        let perUser = opponentType == .human && participants.count == 2
+            && (mode == .interview || mode == .speech)
+        guard perUser, let clipStart else { return (perUser, nil) }
+
+        let side = SessionStructure.side(
+            forUserID: userID, roles: data["roles"] as? [String: String], participants: participants
+        )
+        let window = SessionStructure.speakingWindow(
+            mode: mode, side: side, clipStart: clipStart,
+            turnStartedAt: (data["turnStartedAt"] as? Timestamp)?.dateValue(),
+            turnIndex: data["turnIndex"] as? Int
+        )
+        return (perUser, window)
     }
 }

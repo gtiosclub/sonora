@@ -15,6 +15,10 @@ struct MainTabView: View {
     // MockFriendshipService is still there for previews.
     @State private var friendshipService: any FriendshipServicing = FriendshipService()
     @State private var postService: any PostServicing = PostService()
+    /// The tab bar steps aside while typing, instead of riding up on the keyboard.
+    @State private var keyboardShown = false
+    /// Measured height of the floating tab bar.
+    @State private var tabBarHeight: CGFloat = 0
 
     enum Tab: String, CaseIterable {
         case home = "Home", practice = "Practice", community = "Community", profile = "Profile"
@@ -46,29 +50,38 @@ struct MainTabView: View {
     }
 
     var body: some View {
-        // The tab bar sits *below* the content instead of floating over it, so
-        // every screen (including ones pushed inside a tab's NavigationStack)
-        // ends above the bar and its bottom stays reachable. Safe-area insets
-        // applied out here aren't passed into the NavigationStacks.
-        VStack(spacing: 0) {
-            tabContent
-            tabBar
-                .padding(.top, 8)
+        // The glass tab bar floats over the content so screens scroll beneath it.
+        // Each tab's NavigationStack gets matching bottom room (see tabStack), so
+        // every screen, including pushed ones, still ends above the bar.
+        tabContent
+        .overlay(alignment: .bottom) {
+            if !keyboardShown {
+                tabBar
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                        tabBarHeight = $0
+                    }
+            }
         }
         .background(HomeColor.background.ignoresSafeArea())
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            keyboardShown = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            keyboardShown = false
+        }
     }
 
     private var tabContent: some View {
         Group {
             switch tab {
             case .home:
-                NavigationStack { HomeView(onOpenProfile: { tab = .profile }) }
+                tabStack { HomeView(onOpenProfile: { tab = .profile }) }
             case .practice:
-                NavigationStack { QuickStartView() }
+                tabStack { QuickStartView() }
             case .community:
-                NavigationStack { CommunityView(postService: postService) }
+                tabStack { CommunityView(postService: postService) }
             case .profile:
-                NavigationStack {
+                tabStack {
                     ProfileView(viewModel: ProfileViewModel(
                                     profile: initialProfile,
                                     streak: auth.currentUser?.streak ?? 0,
@@ -76,6 +89,9 @@ struct MainTabView: View {
                                 friendshipService: friendshipService,
                                 postService: postService)
                 }
+                // Rebuilt once the signed-in user loads, so the profile (and its photo)
+                // never sticks to the placeholder it started with.
+                .id(auth.currentUser?.userId ?? "loading")
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -84,16 +100,26 @@ struct MainTabView: View {
         .environment(\.friendshipService, friendshipService)
     }
 
+    /// A tab's NavigationStack, with bottom room for the floating tab bar.
+    /// SwiftUI's safeAreaInset doesn't reach screens pushed inside a
+    /// NavigationStack, so the room is added to the stack's UIKit navigation
+    /// controller instead, which passes it to every screen it shows.
+    private func tabStack<Root: View>(@ViewBuilder _ root: () -> Root) -> some View {
+        NavigationStack {
+            root().background(NavigationBottomInset(inset: keyboardShown ? 0 : tabBarHeight + 8))
+        }
+    }
+
     private var initialProfile: UserProfile {
         guard let user = auth.currentUser else { return exampleUserProfile }
         return UserProfile(
             id: user.userId, fullName: "", username: user.username,
             email: user.email, phoneNumber: "", bio: "",
             totalSessions: 0, totalSpeakingSeconds: 0,
-            masteredTopics: [], challengingTopics: [], modes: [])
+            modes: [])
     }
 
-    /// White pill bar: the selected tab is olive (filled icon), the rest purple.
+    /// Liquid Glass pill bar: the selected tab is olive (filled icon), the rest purple.
     private var tabBar: some View {
         HStack {
             ForEach(Tab.allCases, id: \.self) { item in
@@ -107,15 +133,54 @@ struct MainTabView: View {
                     }
                     .foregroundStyle(isSelected ? HomeColor.olive : HomeColor.purple)
                     .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
         .padding(.vertical, 14)
-        .background(.white, in: RoundedRectangle(cornerRadius: 32))
-        .overlay(RoundedRectangle(cornerRadius: 32).stroke(HomeColor.border.opacity(0.5)))
+        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 32))
         .padding(.horizontal, 14)
+    }
+}
+
+/// Adds bottom safe area to the UIKit navigation controller behind the
+/// NavigationStack it sits in, so every screen in that stack keeps clear of
+/// the floating tab bar.
+private struct NavigationBottomInset: UIViewControllerRepresentable {
+    let inset: CGFloat
+
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.inset = inset
+    }
+
+    final class Controller: UIViewController {
+        var inset: CGFloat = 0 { didSet { apply() } }
+
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            view.isUserInteractionEnabled = false
+        }
+
+        override func didMove(toParent parent: UIViewController?) {
+            super.didMove(toParent: parent)
+            apply()
+        }
+
+        override func viewIsAppearing(_ animated: Bool) {
+            super.viewIsAppearing(animated)
+            apply()
+        }
+
+        private func apply() {
+            let nav = navigationController ?? sequence(first: view as UIResponder, next: \.next)
+                .lazy.compactMap { $0 as? UINavigationController }.first
+            guard let nav, nav.additionalSafeAreaInsets.bottom != inset else { return }
+            nav.additionalSafeAreaInsets.bottom = inset
+        }
     }
 }
 
