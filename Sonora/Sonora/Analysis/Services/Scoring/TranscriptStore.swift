@@ -17,16 +17,24 @@ struct TranscriptStore {
         Firestore.firestore().collection("Transcripts")
     }
 
+    /// Document id for a session's transcript. Interview/speech are scored per turn, so
+    /// each participant has a different (trimmed) transcript — those pass `userID` to get
+    /// a per-user document (`{sessionID}__{userID}`) and avoid overwriting each other.
+    /// Solo/debate reads/writes pass nil and key on the session id, unchanged.
+    private func documentID(sessionID: String, userID: String?) -> String {
+        userID.map { "\(sessionID)__\($0)" } ?? sessionID
+    }
+
     /// Writes the transcript under the session's id, overwriting any existing one.
-    func save(_ transcript: Transcript, sessionID: String) async throws {
+    func save(_ transcript: Transcript, sessionID: String, userID: String? = nil) async throws {
         // Encode first so we can use the server-acknowledged async setData.
         let encoded = try Firestore.Encoder().encode(transcript)
-        try await collection.document(sessionID).setData(encoded)
+        try await collection.document(documentID(sessionID: sessionID, userID: userID)).setData(encoded)
     }
 
     /// Returns the cached transcript for a session, or nil if none is stored.
-    func load(sessionID: String) async throws -> Transcript? {
-        let snapshot = try await collection.document(sessionID).getDocument()
+    func load(sessionID: String, userID: String? = nil) async throws -> Transcript? {
+        let snapshot = try await collection.document(documentID(sessionID: sessionID, userID: userID)).getDocument()
         guard snapshot.exists else { return nil }
         return try snapshot.data(as: Transcript.self)
     }

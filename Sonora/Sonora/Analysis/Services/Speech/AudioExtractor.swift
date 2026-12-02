@@ -64,3 +64,56 @@ enum AudioExtractor {
         return outputURL
     }
 }
+
+/// Trims a recording down to a time window, so interview/speech analysis can score only
+/// the turn where the user had the floor. Best-effort: if the window covers the whole
+/// clip, or trimming can't be set up, it returns the original URL unchanged so the
+/// caller still has a usable recording.
+enum MediaTrimmer {
+    /// Returns a new temp .mp4 containing only `window` of `url` (clamped to the clip's
+    /// real length). Returns `url` unchanged when there's effectively nothing to trim.
+    static func trim(_ url: URL, to window: ClosedRange<TimeInterval>) async throws -> URL {
+        let asset = AVURLAsset(url: url)
+        let duration = (try? await asset.load(.duration).seconds) ?? 0
+        guard duration > 0 else { return url }
+
+        let lo = max(0, window.lowerBound)
+        let hi = min(window.upperBound.isFinite ? window.upperBound : duration, duration)
+        // Nothing meaningful to cut (covers the clip, or the window is degenerate).
+        guard hi - lo > 0.5, lo > 0.5 || hi < duration - 0.5 else { return url }
+
+        let range = CMTimeRange(
+            start: CMTime(seconds: lo, preferredTimescale: 600),
+            end: CMTime(seconds: hi, preferredTimescale: 600)
+        )
+        let outputURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension("mp4")
+        try? FileManager.default.removeItem(at: outputURL)
+
+        // Passthrough keeps the original encoding (no re-encode), and honors timeRange.
+        guard let session = AVAssetExportSession(
+            asset: asset,
+            presetName: AVAssetExportPresetPassthrough
+        ) else {
+            return url
+        }
+        session.timeRange = range
+
+        do {
+            if #available(iOS 18.0, macOS 15.0, *) {
+                try await session.export(to: outputURL, as: .mp4)
+            } else {
+                session.outputURL = outputURL
+                session.outputFileType = .mp4
+                await session.export()
+                guard session.status == .completed else {
+                    return url
+                }
+            }
+        } catch {
+            return url
+        }
+        return outputURL
+    }
+}

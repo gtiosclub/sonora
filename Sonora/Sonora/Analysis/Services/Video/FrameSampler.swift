@@ -18,7 +18,12 @@ struct FrameSampler {
 
     /// Grabs frames from a video at a steady rate.
     /// Example: framesPerSecond = 1 returns one frame at 0s, 1s, 2s, ...
-    func sampleFrames(from videoURL: URL, framesPerSecond: Double = 1) async throws -> [Frame] {
+    ///
+    /// `maxFrames` caps the total sampled frames: on a long recording the interval is
+    /// stretched so we never decode (or run Vision over) more than this many frames.
+    /// Gaze/posture are statistical trends, so ~1 sample every couple of seconds is
+    /// plenty, and this keeps a 10-minute clip from costing 10× a 1-minute one.
+    func sampleFrames(from videoURL: URL, framesPerSecond: Double = 1, maxFrames: Int = 120) async throws -> [Frame] {
         let asset = AVURLAsset(url: videoURL)
         let videoLength = try await asset.load(.duration).seconds
 
@@ -33,7 +38,11 @@ struct FrameSampler {
         // and smaller images both decode and analyze much faster. Aspect ratio is kept.
         generator.maximumSize = CGSize(width: 1280, height: 1280)
 
-        let secondsBetweenFrames = 1.0 / framesPerSecond
+        // Widen the interval when the requested rate would exceed `maxFrames`, so a long
+        // recording is sampled more sparsely rather than producing hundreds of frames.
+        let requestedInterval = 1.0 / framesPerSecond
+        let cappedInterval = videoLength > 0 ? videoLength / Double(maxFrames) : requestedInterval
+        let secondsBetweenFrames = max(requestedInterval, cappedInterval)
         var times: [CMTime] = []
         var timestamp = 0.0
         while timestamp < videoLength {
