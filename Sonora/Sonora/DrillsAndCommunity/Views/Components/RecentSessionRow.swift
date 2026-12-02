@@ -39,8 +39,7 @@ struct RecentSessionRow: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.white, in: RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(HomeColor.border))
+        .glassCard(cornerRadius: 18, interactive: true)
         .contentShape(RoundedRectangle(cornerRadius: 18))
     }
 }

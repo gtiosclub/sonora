@@ -189,7 +189,7 @@ struct DrillFeedbackView: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(HomeColor.yellow.opacity(0.6), in: RoundedRectangle(cornerRadius: 22))
+        .glassCard(cornerRadius: 22, tint: HomeColor.yellow.opacity(0.6))
     }
 
     private func metricRow(_ row: DrillMetricRow) -> some View {
@@ -251,7 +251,7 @@ struct DrillFeedbackView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(HomeColor.olive, in: RoundedRectangle(cornerRadius: 16))
+        .glassCard(cornerRadius: 16, tint: HomeColor.olive)
         .accessibilityElement(children: .combine)
     }
 

@@ -98,9 +98,7 @@ struct SpeakingProgressView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 16).fill(ProfilePalette.cardFill))
-        .overlay(RoundedRectangle(cornerRadius: 16)
-            .strokeBorder(ProfilePalette.lavender, lineWidth: 1))
+        .glassCard(cornerRadius: 16)
     }
 
     @ViewBuilder
@@ -183,19 +181,13 @@ struct SpeakingProgressView: View {
                 .foregroundStyle(barText)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 14)
-                .background(
-                    UnevenRoundedRectangle(topLeadingRadius: 14,
-                                           bottomLeadingRadius: expanded ? 0 : 14,
-                                           bottomTrailingRadius: expanded ? 0 : 14,
-                                           topTrailingRadius: 14)
-                        .fill(ProfilePalette.calmGreen.opacity(expanded ? 0.45 : 0.15))
-                )
-                .overlay(
-                    UnevenRoundedRectangle(topLeadingRadius: 14,
-                                           bottomLeadingRadius: expanded ? 0 : 14,
-                                           bottomTrailingRadius: expanded ? 0 : 14,
-                                           topTrailingRadius: 14)
-                        .strokeBorder(progressGreen, lineWidth: 1)
+                .glassCard(
+                    in: UnevenRoundedRectangle(topLeadingRadius: 14,
+                                                  bottomLeadingRadius: expanded ? 0 : 14,
+                                                  bottomTrailingRadius: expanded ? 0 : 14,
+                                                  topTrailingRadius: 14),
+                    tint: ProfilePalette.calmGreen.opacity(expanded ? 0.45 : 0.15),
+                    interactive: true
                 )
             }
             .disabled(!viewModel.hasSessions)
@@ -216,16 +208,8 @@ struct SpeakingProgressView: View {
                 skillRow(skill)
             }
         }
-        .background(
-            UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 16,
-                                   bottomTrailingRadius: 16, topTrailingRadius: 0)
-                .fill(ProfilePalette.cardFill)
-        )
-        .overlay(
-            UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 16,
-                                   bottomTrailingRadius: 16, topTrailingRadius: 0)
-                .strokeBorder(ProfilePalette.deepPlum.opacity(0.35), lineWidth: 1)
-        )
+        .glassCard(in: UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 16,
+                                              bottomTrailingRadius: 16, topTrailingRadius: 0))
     }
 
     private func skillRow(_ skill: SkillSummary) -> some View {

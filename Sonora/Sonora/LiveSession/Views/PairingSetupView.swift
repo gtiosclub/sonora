@@ -306,17 +306,7 @@ struct PairingSetupView: View {
             .padding(15)
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: 175)
-            .background(
-                RoundedRectangle(cornerRadius: 18)
-                    .fill(isSelected ? accentColor : Color.white)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 18)
-                    .stroke(
-                        isSelected ? accentColor : HomeColor.lavender.opacity(0.7),
-                        lineWidth: isSelected ? 2 : 1
-                    )
-            )
+            .glassCard(cornerRadius: 18, tint: isSelected ? accentColor : nil, interactive: true)
             .shadow(
                 color: isSelected ? accentColor.opacity(0.15) : .clear,
                 radius: 8,
@@ -344,8 +334,7 @@ struct PairingSetupView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.white, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(HomeColor.lavender))
+        .glassCard(cornerRadius: 12)
     }
 
     // MARK: - Matching

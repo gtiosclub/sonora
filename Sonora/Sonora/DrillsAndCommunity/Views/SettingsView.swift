@@ -57,7 +57,7 @@ struct SettingsView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 16)
                             .padding(.vertical, 14)
-                            .background(RoundedRectangle(cornerRadius: 14).fill(ProfilePalette.sectionFill))
+                            .glassCard(cornerRadius: 14, tint: ProfilePalette.sectionFill)
                             .padding(.bottom, 4)
 
                         ForEach(Array(section.rows.enumerated()), id: \.element) { index, row in

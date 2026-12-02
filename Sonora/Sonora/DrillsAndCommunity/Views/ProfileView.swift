@@ -92,9 +92,7 @@ struct ProfileView: View {
                         }
                         .padding(12)
                         .foregroundStyle(ProfilePalette.deepPlum)
-                        .background(RoundedRectangle(cornerRadius: 16).fill(ProfilePalette.cardFill))
-                        .overlay(RoundedRectangle(cornerRadius: 16)
-                            .strokeBorder(ProfilePalette.lavender, lineWidth: 1))
+                        .glassCard(cornerRadius: 16)
                     }
                 }
 
@@ -108,9 +106,7 @@ struct ProfileView: View {
                             DrillHistoryView()
                         }
                     }
-                    .background(RoundedRectangle(cornerRadius: 16).fill(ProfilePalette.cardFill))
-                    .overlay(RoundedRectangle(cornerRadius: 16)
-                        .strokeBorder(ProfilePalette.lavender, lineWidth: 1))
+                    .glassCard(cornerRadius: 16)
                 }
 
                 ProfileSection(title: "Badges:") {
