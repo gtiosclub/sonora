@@ -32,6 +32,8 @@ struct QuickStartView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.top, 8)
 
+                encouragementCard
+
                 HStack(spacing: 12) {
                     Button { pairingPartner = .ai } label: {
                         sessionCard(
@@ -62,8 +64,6 @@ struct QuickStartView: View {
                 .buttonStyle(.plain)
 
                 recentSessionsSection
-
-                encouragementCard
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
@@ -168,18 +168,18 @@ struct QuickStartView: View {
         VStack(alignment: .leading, spacing: 10) {
             Image(systemName: "chart.bar.doc.horizontal.fill")
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(HomeColor.orange)
+                .foregroundStyle(HomeColor.purple)
                 .frame(width: 36, height: 36)
                 .background(.white, in: Circle())
             Text("Practice Drills")
                 .font(.system(size: 16, weight: .bold))
-                .foregroundStyle(HomeColor.orange)
+                .foregroundStyle(HomeColor.purple)
             HStack(alignment: .bottom) {
                 Text("Practice and improve your speech!")
                     .font(.system(size: 14))
-                    .foregroundStyle(HomeColor.orange)
+                    .foregroundStyle(HomeColor.purple)
                 Spacer(minLength: 4)
-                arrowCircle(HomeColor.orange)
+                arrowCircle(Color(hex: 0xC9A24D))
             }
         }
         .padding(16)
