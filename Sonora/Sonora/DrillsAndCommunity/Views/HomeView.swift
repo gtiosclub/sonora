@@ -40,6 +40,8 @@ struct HomeView: View {
     @State private var pairingPartner: Partner?
     /// id of the session whose analysis is pushed.
     @State private var openedSessionID: String?
+    /// Partner usernames for the recent sessions, keyed by session id.
+    @State private var partnerNames: [String: String] = [:]
     @State private var showNotifications = false
     @State private var pendingRequests = 0
     /// Built once from `makeProgressViewModel`, so it isn't recreated on every redraw.
@@ -86,11 +88,15 @@ struct HomeView: View {
         .fullScreenCover(item: $pairingPartner) { partner in
             PairingSetupView(initialPartner: partner.rawValue)
         }
+        .task(id: viewModel.recentSessions?.map(\.id)) {
+            guard let userID = auth.userID, let sessions = viewModel.recentSessions else { return }
+            partnerNames = await SessionHistoryView.partnerNames(for: sessions, currentUserID: userID)
+        }
         .navigationDestination(item: $openedSessionID) { id in
-            if let userID = auth.userID,
-               let session = viewModel.recentSessions?.first(where: { $0.id == id }) {
-                LiveSessionAnalysisView(session: session, userID: userID,
-                                        onFinish: { openedSessionID = nil })
+            // Same screen as Profile → Past Sessions: the stored scores load right away,
+            // instead of the live post-session flow that downloads and re-analyzes the recording.
+            if let session = viewModel.recentSessions?.first(where: { $0.id == id }) {
+                SavedSessionAnalysisView(session: session, opponentName: partnerNames[session.id])
             }
         }
         .navigationDestination(isPresented: $showNotifications) {

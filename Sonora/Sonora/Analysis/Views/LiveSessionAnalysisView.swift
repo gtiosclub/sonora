@@ -84,14 +84,13 @@ struct LiveSessionAnalysisView: View {
                     progress: progress,
                     session: session
                 )
-                // SessionFeedbackView hides the nav bar, so add an explicit way out.
-                .overlay(alignment: .topTrailing) { closeButton }
             }
         }
         .task { await prepare() }
     }
 
-    /// Explicit way out of the flow (the feedback/loading screens hide the nav bar).
+    /// Way out while the recording is still processing (the loading screen hides the nav
+    /// bar). The feedback screen itself has no X: its "‹ Session" back button closes it.
     private var closeButton: some View {
         Button(action: onFinish) {
             Image(systemName: "xmark")

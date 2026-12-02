@@ -145,7 +145,8 @@ struct SessionHistoryView: View {
     }
 
     /// Partner usernames, fetched once per partner rather than once per session.
-    private static func partnerNames(for sessions: [Session], currentUserID: String) async -> [String: String] {
+    /// Also used by Home's Recent sessions, so both open the same screen with the same name.
+    static func partnerNames(for sessions: [Session], currentUserID: String) async -> [String: String] {
         let partnerIDs = Set(sessions.compactMap { session -> String? in
             guard session.opponentType == .human else { return nil }
             return session.participants.first { $0 != currentUserID }

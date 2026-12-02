@@ -132,14 +132,14 @@ struct SessionAnalyzer {
                                             volume: volumeSamples, speechType: speechType)
 
         var metrics = scoring.metrics
-        var findings = scoring.findings
-        // Flag only quiet-while-speaking stretches, so natural pauses aren't flagged.
+        let findings = scoring.findings
+        // Volume metrics only: "Volume dropped" moments are left out of Moments to Review.
+        // Volume still counts toward the Engaging score (volume variety, in SessionScorer).
         // Skipped when there are no samples (cache hit / offline fixture).
         if !volumeSamples.isEmpty {
             let volume = VolumeReportBuilder.speechOverlappingReport(
                 samples: volumeSamples, words: transcript.words)
             metrics += volume.metrics
-            findings = (findings + volume.findings).sorted { $0.start < $1.start }
         }
 
         let report = AnalysisReport(
