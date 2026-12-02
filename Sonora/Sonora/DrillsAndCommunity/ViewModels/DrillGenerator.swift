@@ -287,6 +287,16 @@ enum DrillWriterError: Error {
 struct OpenAIDrillContextWriter: DrillContextWriter {
     /// Change this one line to switch models. It must support Structured Outputs.
     nonisolated static let model = "gpt-4.1-mini"
+    /// When set, the drill is written around this skill instead of the session's
+    /// weakest one (used for the demo drill).
+    var focusSkill: DrillSkill? = nil
+
+    private var focusInstruction: String {
+        guard let focusSkill else { return "" }
+        let skill = focusSkill.rawValue.lowercased()
+        return " Treat their \(skill) as the main weakness: explain how their \(skill) could improve, "
+            + "do not talk about other skills, and assign a drill that builds \(skill)."
+    }
 
     func writeDrill(for session: Session, excluding: Set<String>) async throws -> WrittenDrill {
         let apiKey = Secrets.openAIAPIKey
@@ -311,7 +321,7 @@ struct OpenAIDrillContextWriter: DrillContextWriter {
         let body: [String: Any] = [
             "model": Self.model,
             "messages": [
-                ["role": "system", "content": DrillPromptText.instructions(for: mode)],
+                ["role": "system", "content": DrillPromptText.instructions(for: mode) + focusInstruction],
                 ["role": "user", "content": DrillPromptText.request(for: session, options: options)],
             ],
             "response_format": [

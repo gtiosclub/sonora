@@ -24,6 +24,11 @@ struct DrillDetailView: View {
     /// Set for a drill opened from "Things to work on" on a session's feedback: it
     /// targets that session's weak skill, and the user picks the prompt.
     private let focus: FocusDrill?
+    /// Shown in place of the session's title (used for the demo drill).
+    private let topicOverride: String?
+    /// Skill shown as the weak bar under "From that …" in place of the session's
+    /// weakest (used for the demo drill), by name, e.g. "Confidence".
+    private let weakSkillOverride: String?
     @State private var showPromptPicker = false
 
     // The drill on screen. "Get a different drill" replaces these.
@@ -60,10 +65,14 @@ struct DrillDetailView: View {
         drill: any DrillKind,
         drillText: String,
         focus: FocusDrill? = nil,
+        topicOverride: String? = nil,
+        weakSkillOverride: String? = nil,
         onBackToLibrary: (() -> Void)? = nil
     ) {
         self.session = session
         self.focus = focus
+        self.topicOverride = topicOverride
+        self.weakSkillOverride = weakSkillOverride
         self.onBackToLibrary = onBackToLibrary
         _starterMode = State(initialValue: starterMode)
         self.alternatives = alternatives ?? starterMode?.starterDrills ?? []
@@ -95,7 +104,8 @@ struct DrillDetailView: View {
     /// What to talk about: the prompt the user picked for a focus drill, else the
     /// session's prompt, else a starter drill's.
     private var topic: String? {
-        focus != nil ? prompt : (session?.displayPrompt ?? prompt)
+        if let topicOverride { return topicOverride }
+        return focus != nil ? prompt : (session?.displayPrompt ?? prompt)
     }
 
     /// The drill itself, front and center: what to do (large), then what to talk
@@ -221,8 +231,8 @@ struct DrillDetailView: View {
 
                 if let session,
                    let skills = session.sessionSkillScore,
-                   let weakest = skills.weakest,
-                   let strongest = skills.strongest {
+                   let weakest = skills.namedScores.first(where: { $0.name == weakSkillOverride }) ?? skills.weakest,
+                   let strongest = skills.namedScores.filter({ $0.name != weakest.name }).max(by: { $0.score < $1.score }) {
                     VStack(alignment: .leading, spacing: 12) {
                         DrillSectionHeader("From that \(session.mode.title.lowercased())")
                         VStack(spacing: 16) {
@@ -388,12 +398,22 @@ struct DrillDetailView: View {
         } else if let session {
             // Generated drill: ask again for this session, skipping drills already shown.
             // Once every drill in the mode has been shown, start over (minus the current one).
-            if shownDrills.count >= session.mode.drillOptions.count {
+            // Demo drill: stay on the override skill's drills, and write about that skill.
+            let lockedSkill = weakSkillOverride.flatMap(DrillSkill.init(rawValue:))
+            let otherSkills: Set<String> = lockedSkill.map { skill in
+                Set(session.mode.drillOptions.filter { DrillCatalog.skill(of: $0) != skill }.map(\.rawValue))
+            } ?? []
+            let allowed = Set(session.mode.drillOptions.map(\.rawValue)).subtracting(otherSkills)
+            if allowed.isSubset(of: shownDrills) {
                 shownDrills = [drill.rawValue]
             }
             isFindingAnother = true
             defer { isFindingAnother = false }
-            let next = await DrillGenerator.generate(for: session, excluding: shownDrills)
+            let next = await DrillGenerator.generate(
+                for: session,
+                writer: lockedSkill.map { OpenAIDrillContextWriter(focusSkill: $0) },
+                excluding: shownDrills.union(otherSkills)
+            )
             drill = next.drill
             drillText = next.drillContext
             shownDrills.insert(next.drill.rawValue)
