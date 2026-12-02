@@ -102,6 +102,8 @@ struct HomeView: View {
         .navigationDestination(isPresented: $showProgress) {
             if let progressViewModel {
                 SpeakingProgressView(viewModel: progressViewModel, initials: initials)
+            } else {
+                ProgressView().tint(HomeColor.purple)
             }
         }
         .onChange(of: showNotifications) { _, isOpen in
@@ -164,6 +166,17 @@ struct HomeView: View {
         case ..<17: return "Good afternoon"
         default: return "Good evening"
         }
+    }
+    
+    private func openProgress() {
+        if progressViewModel == nil {
+            if let factory = makeProgressViewModel {
+                progressViewModel = factory()
+            } else if let userID = auth.userID {
+                progressViewModel = SpeakingProgressViewModel(userId: userID)
+            }
+        }
+        showProgress = true
     }
 
     private func loadPending() async {
@@ -328,7 +341,7 @@ struct HomeView: View {
 
     /// Small summary of the latest scores. Tapping opens the full Speaking Progress screen.
     private var progressCard: some View {
-        Button { showProgress = true } label: {
+        Button { openProgress() } label: {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     Text("Speaking progress")

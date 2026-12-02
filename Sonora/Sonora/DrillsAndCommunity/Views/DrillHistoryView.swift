@@ -19,30 +19,23 @@ struct DrillHistoryView: View {
             VStack(alignment: .leading, spacing: 16) {
                 DrillTopBar(title: "Past drills")
 
+                if state == .loaded, !drills.isEmpty {
+                    HistoryCountPill(text: "🎯 \(drills.count) drills", tint: Color(hex: 0xE4EAD3))
+                }
+
                 switch state {
                 case .loading:
-                    ProgressView().tint(HomeColor.purple).frame(maxWidth: .infinity).padding(.top, 40)
+                    ProgressView()
+                        .tint(HomeColor.purple)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 40)
                 case .failed:
-                    VStack(spacing: 8) {
-                        Text("Couldn't load your drills.")
-                            .font(.subheadline)
-                            .foregroundStyle(HomeColor.inactive)
-                        Button("Try again") { Task { await load() } }
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(HomeColor.purple)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .drillCard()
+                    HistoryMessageCard(mood: .thinking,
+                                       message: "Couldn't load your drills.",
+                                       onRetry: { Task { await load() } })
                 case .loaded where drills.isEmpty:
-                    HStack(spacing: 14) {
-                        Tuxley(mood: .thinking)
-                            .frame(width: 52, height: 60)
-                        Text("No drills yet. Finished drills will show up here.")
-                            .font(.subheadline)
-                            .foregroundStyle(HomeColor.inactive)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .drillCard()
+                    HistoryMessageCard(mood: .thinking,
+                                       message: "No drills yet. Finished drills will show up here.")
                 case .loaded:
                     VStack(spacing: 12) {
                         ForEach(drills) { drill in
@@ -67,28 +60,24 @@ struct DrillHistoryView: View {
     }
 
     private func row(_ drill: Drill) -> some View {
-        HStack(spacing: 12) {
+        HistoryRowLayout {
             Image(systemName: drill.kindIcon)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(HomeColor.purple)
-                .frame(width: 34, height: 34)
+                .frame(width: 44, height: 44)
                 .background(Color(hex: 0xEDEBF8), in: Circle())
-            VStack(alignment: .leading, spacing: 2) {
+        } content: {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(drill.subSkill)
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(HomeColor.text)
-                Text("\(drill.mode.title) · \(drill.date.formatted(date: .abbreviated, time: .omitted))")
+                Text(drill.mode.title)
                     .font(.caption)
                     .foregroundStyle(HomeColor.inactive)
             }
-            Spacer(minLength: 8)
-            Image(systemName: "chevron.right")
-                .font(.caption2.bold())
-                .foregroundStyle(HomeColor.inactive)
+        } trailing: {
+            HistoryDateLabel(date: drill.date)
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
     }
 
     private func load() async {
@@ -282,3 +271,4 @@ extension Drill {
             day: 20, prompt: "Should companies adopt a four-day workweek?"))
     }
 }
+
