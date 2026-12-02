@@ -213,6 +213,8 @@ struct FocusDrill: Identifiable, Hashable {
             return "You looked away from the camera \(times(n))"
         case .lowEyeContact:
             return first?.message ?? "Your eye contact was low"
+        case .posture:
+            return first?.message ?? "Your posture moved around a lot"
         case .repetition:
             let term = first?.resolvedTerm.map { "\"\($0)\"" } ?? "the same phrases"
             return "You repeated \(term) a lot"
@@ -243,7 +245,7 @@ extension DrillSkill {
     var findingKinds: Set<Finding.Kind> {
         switch self {
         case .clarity: [.filler, .rushed, .pause, .mumble, .volume]
-        case .confidence: [.hedge, .lookAway, .lowEyeContact]
+        case .confidence: [.hedge, .lookAway, .lowEyeContact, .posture]
         case .engagement: [.repetition]
         case .content: []
         }
