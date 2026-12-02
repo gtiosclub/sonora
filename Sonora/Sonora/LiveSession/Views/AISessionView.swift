@@ -9,6 +9,10 @@
 //  `SessionStructure.aiTurns(for:)`. Your side is recorded and analyzed like any
 //  other session when it ends. Layout follows the "AI Live Session" Figma frames.
 //
+//  The debate runs turn by turn (`TurnBasedDebateModel`); the interview and audience
+//  modes are a live Realtime call (`AIOpponentViewModel`). Both drive this screen
+//  through `AISessionDriver`.
+//
 
 import SwiftUI
 import FirebaseFirestore
@@ -33,8 +37,8 @@ struct AISessionView: View {
     @Environment(AuthManager.self) private var auth
     @Environment(\.dismiss) private var dismiss
 
-    @State private var model: AIOpponentViewModel
-    @State private var recorder = AISessionRecorder()
+    @State private var model: any AISessionDriver
+    @State private var recorder: AISessionRecorder
     @State private var persona: Persona
     @State private var hasStarted = false
     @State private var isEnding = false
@@ -58,9 +62,16 @@ struct AISessionView: View {
     init(session: Session, onExit: (() -> Void)? = nil) {
         self.session = session
         self.onExit = onExit
-        _model = State(initialValue: AIOpponentViewModel(mode: session.mode))
+        let recorder = AISessionRecorder()
+        _recorder = State(initialValue: recorder)
+        _model = State(initialValue: session.mode == .debate
+            ? TurnBasedDebateModel(recorder: recorder)
+            : AIOpponentViewModel(mode: session.mode))
         _persona = State(initialValue: Persona.aiPartners(for: session.mode)[0])
     }
+
+    /// The debate has no live call: the user's turns are recorded and the AI replies in turn.
+    private var isTurnBased: Bool { session.mode == .debate }
 
     private var topic: DebateTopic {
         DebateTopic.allCases.first { $0.question == session.prompt } ?? .aiInEducation
@@ -316,7 +327,7 @@ struct AISessionView: View {
         VStack(spacing: 16) {
             if model.status == .connecting {
                 Spacer()
-                ProgressView("Connecting to \(persona.name)...")
+                ProgressView(isTurnBased ? "Getting \(persona.name) ready..." : "Connecting to \(persona.name)...")
                 Spacer()
             } else {
                 timerPill
@@ -404,6 +415,12 @@ struct AISessionView: View {
                 .font(.subheadline.weight(.semibold))
             Text("You: \(mine ? turn.floorLabel : turn.otherLabel). \(mine ? turn.floorTip : turn.otherTip)")
                 .font(.subheadline)
+            if let phase = model.phaseText {
+                Text(phase)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(HomeColor.purple)
+                    .padding(.top, 2)
+            }
         }
         .foregroundStyle(HomeColor.text)
         .padding(16)
@@ -446,12 +463,17 @@ struct AISessionView: View {
     }
 
     private var turnButton: some View {
-        let last = model.turnIndex == model.turns.count - 1
-        let title = model.isAITurn ? "Skip to next round" : (last ? copy.finishButton : "I'm done · Next round")
-        return Button(title) { model.advance(from: model.turnIndex) }
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(HomeColor.purple)
-            .padding(.vertical, 4)
+        VStack(spacing: 2) {
+            Button(model.turnButtonTitle(finishTitle: copy.finishButton)) { model.turnButtonTapped() }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(HomeColor.purple)
+                .padding(.vertical, 4)
+            if let secondary = model.secondaryButtonTitle {
+                Button(secondary) { model.secondaryButtonTapped() }
+                    .font(.footnote)
+                    .foregroundStyle(HomeColor.text.opacity(0.7))
+            }
+        }
     }
 
     private func format(_ seconds: TimeInterval) -> String {
@@ -463,7 +485,10 @@ struct AISessionView: View {
 
     private func start() async {
         do {
-            try await recorder.prepare()
+            // The debate records the mic directly (and sets up audio for record + play);
+            // realtime sessions take the voice from the call itself.
+            if isTurnBased { try TurnBasedDebateModel.configureAudioSession() }
+            try await recorder.prepare(source: isTurnBased ? .microphone : .webRTC)
         } catch {
             notice = error.localizedDescription
             return
@@ -478,9 +503,15 @@ struct AISessionView: View {
             "aIOpponent": ["id": persona.id, "name": persona.name, "persona": persona.summary],
         ])
 
-        await model.start(persona: persona, topic: session.mode == .debate ? topic : nil)
-        // Record after WebRTC has set up the audio session, so the capture shares it.
-        if model.status == .live { recorder.startRecording() }
+        if isTurnBased {
+            // Starts paused: the model resumes it for each of the user's turns.
+            recorder.startRecording(source: .microphone, paused: true)
+            await model.start(persona: persona, topic: topic)
+        } else {
+            await model.start(persona: persona, topic: nil)
+            // Record after WebRTC has set up the audio session, so the capture shares it.
+            if model.status == .live { recorder.startRecording(source: .webRTC) }
+        }
     }
 
     /// Ends the debate: save the recording, mark the session complete, show feedback.
@@ -495,6 +526,7 @@ struct AISessionView: View {
         }
         isEnding = true
         model.stop()
+        let spoken = await model.savedTranscript()
         let file = await recorder.stopRecording()
         recorder.shutDown()
 
@@ -509,7 +541,7 @@ struct AISessionView: View {
         let mode = session.mode
         // Keep what was said by both sides with the session (the analysis only sees your clip).
         try? await Firestore.firestore().collection("Sessions").document(sessionID)
-            .updateData(["aiDebateTranscript": model.transcriptRecords])
+            .updateData(["aiDebateTranscript": spoken])
         try? await completeSession(sessionID: sessionID)
         let me = userID
         Task.detached {

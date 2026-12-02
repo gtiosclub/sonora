@@ -81,18 +81,36 @@ final class AIOpponentViewModel {
     /// instead of improvising its own or following up forever.
     let interviewQuestions: [String]
     private var nextQuestion = 1        // the first is asked in the opening
-    private var followedUp = false      // already asked a follow-up on the current question
+    private var followUps = 0           // follow-ups asked so far on the current question
+    /// Follow-ups on one question before moving on, whatever the answers.
+    private static let maxFollowUps = 2
+    private var persona: Persona?
+    /// The planned next line for the answer being replied to (see `InterviewFollowUpWriter`).
+    private var pendingPlan: Task<InterviewFollowUpWriter.Plan?, Never>?
     private var interviewClosed = false
     private var replyTask: Task<Void, Never>?
     /// Where the interview was before the reply now playing, so a reply that gets cut
     /// off is asked again instead of skipped.
-    private var stepBeforeReply: (nextQuestion: Int, followedUp: Bool, closed: Bool)?
+    private var stepBeforeReply: (nextQuestion: Int, followUps: Int, closed: Bool)?
     private var aiCutOff = false          // the user (or noise) cut the AI off
     private var canInterrupt = false      // the server lets the user talk over the AI
     private var speechStartMs = 0
     private var lastSpeechMs = 0          // how long the user's last stretch of speech was
-    /// Shorter than this is a click, cough or background noise, not an answer.
-    private static let minimumAnswerMs = 700
+    /// Wall-clock times, to tell the user's answer apart from the AI's own voice coming
+    /// back through the mic (the server can't: to it, both are just "speech").
+    private var speechStartedAt: Date?
+    private var aiStoppedAt: Date?
+    /// The user's transcribed lines by item ID, to check an answer has real words in it.
+    private var userText: [String: String] = [:]
+    /// Interview: speech counts as an answer only if this much of it came after the
+    /// interviewer finished talking. Less is a cough, a click, or the tail of the
+    /// interviewer's own voice.
+    private static let minimumAnswerSeconds: TimeInterval = 1.5
+    /// Interview: an answer needs at least this many words once transcribed.
+    private static let minimumAnswerWords = 3
+    /// Interview: after the user stops, wait this long before the interviewer speaks,
+    /// so a short thinking pause doesn't get talked over.
+    private static let replyPatience: Duration = .milliseconds(1500)
     /// With less than this left, the interviewer closes instead of asking more.
     private static let interviewClosingSeconds: TimeInterval = 40
 
@@ -142,6 +160,7 @@ final class AIOpponentViewModel {
     // Starts a live session: fetch a key, connect, then configure the AI's
     // persona, voice, and (for debates) topic and side.
     func start(persona: Persona, topic: DebateTopic?) async {
+        self.persona = persona
         guard status == .idle else { return }
         status = .connecting
         do {
@@ -172,6 +191,9 @@ final class AIOpponentViewModel {
                 session.audio.output.voice = .init(rawValue: persona.voice) ?? .sage
                 // Transcribe the user too, so their lines show up in the transcript.
                 session.audio.input.transcription = .init(model: .gpt4oMini, language: "en")
+                // The phone is on speaker at arm's length: filter room noise before the
+                // server decides whether someone is talking.
+                session.audio.input.noiseReduction = .farField
             }
             status = .live
             Task { try? await Task.sleep(for: .seconds(3)); RealtimeConnection.logAudioProcessingState() }
@@ -280,11 +302,13 @@ final class AIOpponentViewModel {
             log.debug("AI started talking")
         case .outputAudioBufferStopped:
             isAISpeaking = false
+            aiStoppedAt = Date()
             log.debug("AI stopped talking")
         case let .inputAudioBufferSpeechStarted(_, itemID, audioStartMs):
             log.debug("User started talking")
             isUserSpeaking = true
             speechStartMs = audioStartMs
+            speechStartedAt = Date()
             if mode == .interview { userStartedTalkingInInterview() }
             // Placeholder so the line keeps its place; text arrives with the transcription.
             if !transcript.contains(where: { $0.id == itemID }) {
@@ -294,14 +318,15 @@ final class AIOpponentViewModel {
             lastSpeechMs = audioEndMs - speechStartMs
             log.debug("User stopped talking after \(self.lastSpeechMs) ms")
             isUserSpeaking = false
-        case .inputAudioBufferCommitted:
+        case let .inputAudioBufferCommitted(_, itemID, _):
             // The user's audio is now in the conversation, so a reply can hear it.
-            if mode == .interview { userFinishedTalkingInInterview() }
+            if mode == .interview { userFinishedTalkingInInterview(itemID: itemID) }
 
         case let .conversationItemInputAudioTranscriptionFailed(_, _, _, error):
             log.error("Transcription failed: \(error.message, privacy: .public)")
         case let .conversationItemInputAudioTranscriptionCompleted(_, itemID, _, text, _, _):
             log.debug("User said: \(text, privacy: .private)")
+            userText[itemID] = text
             setLine(id: itemID, isAI: false) { _ in text }
         case let .responseAudioTranscriptDelta(_, _, itemID, _, _, delta):
             setLine(id: itemID, isAI: true) { $0 + delta }
@@ -388,6 +413,9 @@ final class AIOpponentViewModel {
         // In an interview the app chooses every reply (`interviewerReply`), so the
         // server never replies on its own there.
         let autoReply = backAndForth && mode != .interview
+        // The interviewer is never cut off: its turns are a sentence or two, and on a
+        // loudspeaker its own voice coming back through the mic kept cutting it off.
+        let interruptible = interruptible && mode != .interview
         canInterrupt = interruptible
         try updateSession { session in
             session.audio.input.turnDetection = mode == .debate || !backAndForth
@@ -410,55 +438,179 @@ final class AIOpponentViewModel {
 
     // MARK: - Interview
 
-    /// The user started talking. If that cuts off an interviewer reply (the server stops
-    /// it once barge-in is on), the reply's step is rewound so it gets asked again.
-    /// Waiting to reply is also called off: they paused, then kept going.
+    /// The user started talking. If that cuts off an interviewer reply (only possible
+    /// when barge-in is on), the reply's step is rewound so it gets asked again.
+    ///
+    /// A pending reply is NOT called off here. The server often reports "speech started"
+    /// in the same instant it commits the answer, with nobody talking (and an echo of the
+    /// AI does the same); cancelling the reply on that left the interview waiting forever
+    /// after the first answer. Semantic VAD with low eagerness already waits out pauses.
     private func userStartedTalkingInInterview() {
-        replyTask?.cancel()
         guard canInterrupt, isAIResponding || isAISpeaking else { return }
         aiCutOff = true
         if let step = stepBeforeReply {
-            (nextQuestion, followedUp, interviewClosed) = step
+            (nextQuestion, followUps, interviewClosed) = step
             stepBeforeReply = nil
         }
     }
 
-    /// The user's turn is over. Real speech gets the next step of the interview. A short
-    /// blip (noise, a cough) is ignored, unless it cut the AI off: then the AI says
-    /// again what it was saying, so the interview never stalls in silence.
-    private func userFinishedTalkingInInterview() {
-        let answered = lastSpeechMs >= Self.minimumAnswerMs
-        guard answered || aiCutOff else {
-            log.debug("Ignored \(self.lastSpeechMs) ms of noise")
+    /// A stretch of the user's audio was committed. It gets the next step of the
+    /// interview only if it's a real answer:
+    /// - enough of it came after the interviewer stopped talking (the server sometimes
+    ///   opens a "speech" stretch before the interviewer replies, which then swallows the
+    ///   interviewer's own voice from the speaker; that used to count as an answer, so the
+    ///   next question came right away), and
+    /// - once transcribed, it has a few real words and isn't the interviewer's question
+    ///   coming back through the mic.
+    private func userFinishedTalkingInInterview(itemID: String) {
+        let now = Date()
+        let speechStart = speechStartedAt ?? now
+        let afterAI = isAISpeaking || isAIResponding
+            ? 0 : now.timeIntervalSince(max(speechStart, aiStoppedAt ?? .distantPast))
+        guard afterAI >= Self.minimumAnswerSeconds || aiCutOff else {
+            log.debug("Ignored \(String(format: "%.1f", afterAI), privacy: .public) s of speech after the interviewer (echo or noise)")
             return
         }
-        aiCutOff = false
-        interviewerReply()
+        interviewerReply(after: itemID)
     }
 
-    /// Tells the interviewer what to say next, once it has finished its current sentence.
-    private func interviewerReply() {
+    /// Tells the interviewer what to say next: once the answer checks out, the user has
+    /// had a moment of quiet, and the interviewer has finished its current sentence.
+    private func interviewerReply(after itemID: String) {
+        guard status == .live, role == .questioning, !interviewClosed else { return }
+        let cutOff = aiCutOff
+        aiCutOff = false
+        // Check the words first, in its own task: a burst of noise after a real answer
+        // must not cancel the question already queued for that answer.
+        Task { [weak self] in
+            // The transcription lands shortly after the commit; give it up to 3 s.
+            var text: String?
+            for _ in 0..<30 {
+                guard let self else { return }
+                if let done = self.userText[itemID] { text = done; break }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            guard let self else { return }
+            if let text, !cutOff, !self.isRealAnswer(text) {
+                self.log.debug("Ignored a non-answer: \(text, privacy: .private)")
+                return
+            }
+            // Plan the next line while the patience pause runs, so it costs no extra time.
+            self.scheduleReply(plan: text.flatMap { self.planNextLine(answer: $0) })
+        }
+    }
+
+    /// Asks the text model what the interviewer should say to `answer`.
+    private func planNextLine(answer: String) -> Task<InterviewFollowUpWriter.Plan?, Never>? {
+        guard let persona else { return nil }
+        let conversation = transcript.suffix(10).filter { !$0.text.isEmpty }
+            .map { (isInterviewer: $0.isAI, text: $0.text) }
+        let next = nextQuestion < interviewQuestions.count ? interviewQuestions[nextQuestion] : nil
+        let followUps = followUps
+        let log = log
+        return Task {
+            let started = Date()
+            do {
+                let plan = try await InterviewFollowUpWriter().plan(
+                    persona: persona, conversation: conversation, answer: answer,
+                    nextQuestion: next, followUpsSoFar: followUps, maxFollowUps: Self.maxFollowUps)
+                log.debug("Planned \(plan.action.rawValue, privacy: .public) in \(String(format: "%.1f", Date().timeIntervalSince(started)), privacy: .public) s")
+                return plan
+            } catch {
+                log.error("Couldn't plan the next line: \(error.localizedDescription, privacy: .public)")
+                return nil
+            }
+        }
+    }
+
+    /// The interview is waiting on the interviewer and the user can tap to move on
+    /// (background noise can keep the server from ever deciding they've finished).
+    var canAskNextQuestion: Bool {
+        status == .live && mode == .interview && role == .questioning && !interviewClosed
+            && !isAISpeaking && !isAIResponding
+    }
+
+    /// The user tapped "Next question": reply now, without waiting on the server.
+    func askNextQuestion() {
+        guard canAskNextQuestion else { return }
+        scheduleReply(patience: false)
+    }
+
+    /// Queues the interviewer's next line (replacing any queued one): after a moment of
+    /// quiet, once the interviewer has finished its current sentence.
+    private func scheduleReply(patience: Bool = true,
+                               plan: Task<InterviewFollowUpWriter.Plan?, Never>? = nil) {
         guard status == .live, role == .questioning, !interviewClosed else { return }
         let index = turnIndex
+        let committedAt = Date()
         replyTask?.cancel()
+        pendingPlan = plan
         replyTask = Task { [weak self] in
+            guard let self else { return }
+            guard patience else { return await self.sendReply(index: index) }
+
+            // Patience: a short pause shouldn't be talked over. If the user starts again,
+            // wait for them (their next commit replaces this task). Speech "started" in
+            // the same instant as the commit is the server's phantom, not the user, so it
+            // doesn't count; and nothing holds the interview up for more than 6 s.
+            try? await Task.sleep(for: Self.replyPatience)
+            for _ in 0..<60 {
+                guard !Task.isCancelled else { return }
+                let startedAgain = (self.speechStartedAt ?? .distantPast) > committedAt.addingTimeInterval(0.3)
+                guard self.isUserSpeaking && startedAgain else { break }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            await self.sendReply(index: index)
+        }
+    }
+
+    private func sendReply(index: Int) async {
             for _ in 0..<100 {   // 10s at most
-                guard let self, !Task.isCancelled else { return }
+                guard !Task.isCancelled else { return }
                 if !self.isAIResponding && !self.isAISpeaking { break }
                 try? await Task.sleep(for: .milliseconds(100))
             }
-            guard let self, !Task.isCancelled, self.status == .live, self.turnIndex == index,
+            guard !Task.isCancelled, self.status == .live, self.turnIndex == index,
                   !self.interviewClosed else { return }
-            self.stepBeforeReply = (self.nextQuestion, self.followedUp, self.interviewClosed)
-            try? self.moderator(self.nextInterviewNote(), respond: true)
-        }
+            // Wait for the planned line (it's usually ready by now), but not forever.
+            var plan: InterviewFollowUpWriter.Plan?
+            if let pending = self.pendingPlan {
+                plan = await withTaskGroup(of: InterviewFollowUpWriter.Plan?.self) { group in
+                    group.addTask { await pending.value }
+                    group.addTask { try? await Task.sleep(for: .seconds(4)); return nil }
+                    let first = await group.next() ?? nil
+                    group.cancelAll()
+                    return first
+                }
+            }
+            self.pendingPlan = nil
+            guard !Task.isCancelled, self.status == .live, self.turnIndex == index,
+                  !self.interviewClosed else { return }
+            self.stepBeforeReply = (self.nextQuestion, self.followUps, self.interviewClosed)
+            try? self.moderator(self.nextInterviewNote(plan: plan), respond: true)
+    }
+
+    /// At least a few words, and not mostly the interviewer's own last line (echo).
+    private func isRealAnswer(_ text: String) -> Bool {
+        let words = Self.words(text)
+        guard words.count >= Self.minimumAnswerWords else { return false }
+        guard let question = transcript.last(where: { $0.isAI && !$0.text.isEmpty })?.text else { return true }
+        let asked = Set(Self.words(question))
+        let echoed = words.filter { asked.contains($0) }.count
+        return Double(echoed) / Double(words.count) < 0.7
+    }
+
+    private static func words(_ text: String) -> [String] {
+        text.lowercased().split { !$0.isLetter && !$0.isNumber && $0 != "'" }.map(String.init)
     }
 
     /// One follow-up on each answer, then the next prepared question; once time is
     /// nearly up or the questions run out, a short close.
-    private func nextInterviewNote() -> String {
+    private func nextInterviewNote(plan: InterviewFollowUpWriter.Plan? = nil) -> String {
         let remaining = turn.duration - Date().timeIntervalSince(turnStartedAt)
-        if remaining < Self.interviewClosingSeconds || (followedUp && nextQuestion >= interviewQuestions.count) {
+        let outOfQuestions = nextQuestion >= interviewQuestions.count
+        let movingOn = plan.map { $0.action == .next } ?? (followUps > 0)
+        if remaining < Self.interviewClosingSeconds || (outOfQuestions && movingOn) {
             interviewClosed = true
             log.debug("Interview closing")
             return """
@@ -466,8 +618,25 @@ final class AIOpponentViewModel {
                 goodbye. Don't ask anything else and don't give feedback.
                 """
         }
-        if !followedUp {
-            followedUp = true
+        // The planned line, written from the interview so far.
+        if let plan {
+            if plan.action == .followUp {
+                followUps += 1
+                log.debug("Interview follow-up \(self.followUps)")
+            } else {
+                followUps = 0
+                nextQuestion += 1
+                log.debug("Interview question \(self.nextQuestion) of \(self.interviewQuestions.count)")
+            }
+            return """
+                Say this to the user now, in your own voice and keeping its meaning, then stop \
+                and let them answer: "\(plan.line)"
+                """
+        }
+
+        // No plan (no transcript, or the planner failed): one follow-up, then move on.
+        if followUps == 0 {
+            followUps = 1
             log.debug("Interview follow-up")
             return """
                 Ask one short follow-up question about something specific the user just said, \
@@ -475,7 +644,7 @@ final class AIOpponentViewModel {
                 Don't move on to a new question yet.
                 """
         }
-        followedUp = false
+        followUps = 0
         let question = interviewQuestions[nextQuestion]
         nextQuestion += 1
         log.debug("Interview question \(self.nextQuestion) of \(self.interviewQuestions.count)")

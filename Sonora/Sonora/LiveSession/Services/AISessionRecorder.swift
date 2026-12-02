@@ -2,15 +2,20 @@
 //  AISessionRecorder.swift
 //  Sonora
 //
-//  Records the user's side of an AI debate (front camera + microphone) to an .mp4
-//  for the analysis pipeline. While the AI is talking, the recorded audio is
-//  silenced so its voice coming out of the speaker isn't scored as the user's.
-//  Falls back to audio only when there's no camera (e.g. the simulator).
+//  Records the user's side of an AI session (front camera + microphone) to an .mp4
+//  for the analysis pipeline. Falls back to audio only when there's no camera
+//  (e.g. the simulator). Two ways to keep the AI out of the recording:
 //
-//  Only the user's voice is recorded. It comes from whichever source delivers first:
-//  this capture session's microphone, or `RealtimeMicTap` (the mic audio WebRTC
-//  sends to OpenAI, which some WebRTC builds never deliver). Both are converted to
-//  mono 16-bit and written the same way.
+//  - Realtime sessions (interview, audience): the voice should come from
+//    `RealtimeMicTap`, the mic audio WebRTC sends to OpenAI. If that delivers nothing
+//    in the first 1.5 s (it didn't on a test iPhone, so nothing got recorded), the
+//    recording falls back to this capture session's own microphone for the session.
+//    While the AI talks the audio is written as silence (`silenced`).
+//  - Turn-based debate: the voice comes from this capture session's microphone, and
+//    recording is `paused` whenever it isn't the user's turn. Paused time is cut out
+//    of the file entirely, so the clip holds only the user's turns, back to back.
+//    Each stretch between `resumeUser()` and `pauseUser()` is also saved as its own
+//    audio file, so that turn can be transcribed for the AI's reply.
 //
 
 import AVFoundation
@@ -24,8 +29,8 @@ nonisolated final class AISessionRecorder: NSObject, AVCaptureVideoDataOutputSam
     private let videoOutput = AVCaptureVideoDataOutput()
     private let audioOutput = AVCaptureAudioDataOutput()
 
-    /// Where the recorded voice comes from; the first source to deliver is kept.
-    private enum AudioSource: String { case microphone, webRTC }
+    /// Where the recorded voice comes from.
+    enum AudioSource: String { case microphone, webRTC }
 
     // Only touched on `queue`.
     private var isConfigured = false
@@ -40,9 +45,16 @@ nonisolated final class AISessionRecorder: NSObject, AVCaptureVideoDataOutputSam
     private var fileURL: URL?
     private var audioSource: AudioSource?
     private var loudestSample: Int16 = 0     // of the unsilenced audio, to spot a silent mic
+    private var pausedAt: CMTime?            // when the current pause began (capture clock)
+    private var pausedTotal: CMTime = .zero  // all paused time so far, cut out of the video
+    private var segmentFile: AVAudioFile?    // the current user turn, for transcription
+    private var segmentURL: URL?
+    private var recordingStartedAt: CMTime?  // to give the call's audio a moment to arrive
+    private var deliveringSource: AudioSource?  // the source actually written, once chosen
 
     private let lock = NSLock()
     private var _silenced = false
+    private var _paused = false
     private var _cameraOff = false
     private var _hasCamera = false
 
@@ -51,6 +63,9 @@ nonisolated final class AISessionRecorder: NSObject, AVCaptureVideoDataOutputSam
         get { lock.withLock { _silenced } }
         set { lock.withLock { _silenced = newValue } }
     }
+
+    /// True while it isn't the user's turn (turn-based debate): nothing is written.
+    var paused: Bool { lock.withLock { _paused } }
 
     var hasCamera: Bool { lock.withLock { _hasCamera } }
 
@@ -61,27 +76,30 @@ nonisolated final class AISessionRecorder: NSObject, AVCaptureVideoDataOutputSam
     }
 
     /// Asks for access, sets up the camera (if any), and starts the preview.
-    func prepare() async throws {
+    /// `source` picks where the voice comes from (see the top of the file).
+    func prepare(source: AudioSource) async throws {
         guard await AVCaptureDevice.requestAccess(for: .audio) else { throw DrillRecorderError.microphoneDenied }
         let cameraAllowed = await AVCaptureDevice.requestAccess(for: .video)
 
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             queue.async {
-                self.configureIfNeeded(cameraAllowed: cameraAllowed)
+                self.configureIfNeeded(cameraAllowed: cameraAllowed, source: source)
                 if !self.session.isRunning { self.session.startRunning() }
                 continuation.resume()
             }
         }
     }
 
-    private func configureIfNeeded(cameraAllowed: Bool) {
+    private func configureIfNeeded(cameraAllowed: Bool, source: AudioSource) {
         guard !isConfigured else { return }
         isConfigured = true
 
-        // WebRTC owns the audio session (playAndRecord / videoChat) for the AI's voice.
+        // The app sets up the audio session (WebRTC for realtime sessions, the debate
+        // model for turn-based ones), so capture must not change it.
         session.automaticallyConfiguresApplicationAudioSession = false
         session.usesApplicationAudioSession = true
 
+        // Realtime sessions get the mic too, as a fallback (see the top of the file).
         addMicrophone()
 
         guard cameraAllowed,
@@ -106,8 +124,7 @@ nonisolated final class AISessionRecorder: NSObject, AVCaptureVideoDataOutputSam
         lock.withLock { _hasCamera = true }
     }
 
-    /// The microphone, for the user's voice. If it can't be added, the audio comes
-    /// from `RealtimeMicTap` instead.
+    /// The microphone, for the user's voice in a turn-based debate.
     private func addMicrophone() {
         guard let microphone = AVCaptureDevice.default(for: .audio),
               let input = try? AVCaptureDeviceInput(device: microphone)
@@ -123,13 +140,19 @@ nonisolated final class AISessionRecorder: NSObject, AVCaptureVideoDataOutputSam
         audioOutput.setSampleBufferDelegate(self, queue: queue)
     }
 
-    /// Starts writing. Call once the AI call is connected, since the audio comes from it.
-    func startRecording() {
+    /// Starts writing. For a realtime session call it once the AI call is connected,
+    /// since the audio comes from it. `paused` starts it paused (turn-based debate).
+    func startRecording(source: AudioSource, paused: Bool = false) {
+        lock.withLock { _paused = paused }
         queue.async {
             self.fileURL = FileManager.default.temporaryDirectory
-                .appendingPathComponent("ai-debate-\(UUID().uuidString).mp4")
+                .appendingPathComponent("ai-session-\(UUID().uuidString).mp4")
+            self.audioSource = source
+            self.pausedAt = paused ? self.now() : nil
+            self.recordingStartedAt = self.now()
             self.isRecording = true
         }
+        guard source == .webRTC else { return }
         RealtimeMicTap.shared.handler = { [weak self] samples, sampleRate in
             guard let self else { return }
             let capturedAt = self.now()
@@ -139,12 +162,45 @@ nonisolated final class AISessionRecorder: NSObject, AVCaptureVideoDataOutputSam
         }
     }
 
+    /// Turn-based debate: the user's turn starts. Recording picks up where it left off
+    /// and a new audio file starts for this turn.
+    func resumeUser() {
+        lock.withLock { _paused = false }
+        queue.async {
+            if let pausedAt = self.pausedAt {
+                // Before the file starts, nothing needs cutting: it starts at the first audio.
+                if self.audioStart != nil {
+                    self.pausedTotal = CMTimeAdd(self.pausedTotal, CMTimeSubtract(self.now(), pausedAt))
+                }
+                self.pausedAt = nil
+            }
+            self.segmentFile = nil
+            self.segmentURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent("turn-\(UUID().uuidString).caf")
+        }
+    }
+
+    /// Turn-based debate: the user's turn is over. Recording pauses right away, and
+    /// `done` gets the audio of just this turn (nil if nothing was captured), on the
+    /// recorder's queue. The caller deletes the file.
+    func pauseUser(_ done: @escaping @Sendable (URL?) -> Void) {
+        lock.withLock { _paused = true }
+        queue.async {
+            if self.pausedAt == nil { self.pausedAt = self.now() }
+            let url = self.segmentFile == nil ? nil : self.segmentURL
+            self.segmentFile = nil   // closes the file
+            self.segmentURL = nil
+            done(url)
+        }
+    }
+
     /// Finishes the file and returns it, or nil if nothing was captured.
     func stopRecording() async -> URL? {
         RealtimeMicTap.shared.handler = nil
         return await withCheckedContinuation { continuation in
             queue.async {
                 self.isRecording = false
+                self.segmentFile = nil
                 guard let writer = self.writer, writer.status == .writing else {
                     self.log.error("Nothing to save: writer \(self.writer == nil ? "never started" : "failed: \(String(describing: self.writer?.error))", privacy: .public), \(self.audioSamplesWritten) samples seen")
                     self.reset()
@@ -154,7 +210,7 @@ nonisolated final class AISessionRecorder: NSObject, AVCaptureVideoDataOutputSam
                 self.videoInput?.markAsFinished()
                 self.audioInput?.markAsFinished()
                 let seconds = self.audioSampleRate > 0 ? Double(self.audioSamplesWritten) / self.audioSampleRate : 0
-                self.log.debug("Recorded \(Int(seconds)) s of audio from \(self.audioSource?.rawValue ?? "nothing", privacy: .public); loudest sample \(self.loudestSample) of 32767")
+                self.log.debug("Recorded \(Int(seconds)) s of audio from \(self.deliveringSource?.rawValue ?? "nothing", privacy: .public); loudest sample \(self.loudestSample) of 32767")
                 let url = self.fileURL
                 writer.finishWriting {
                     let ok = writer.status == .completed
@@ -187,6 +243,12 @@ nonisolated final class AISessionRecorder: NSObject, AVCaptureVideoDataOutputSam
         audioSamplesWritten = 0
         audioSource = nil
         loudestSample = 0
+        pausedAt = nil
+        pausedTotal = .zero
+        segmentFile = nil
+        segmentURL = nil
+        recordingStartedAt = nil
+        deliveringSource = nil
     }
 
     /// The clock the camera frames are stamped with, so audio and video line up.
@@ -199,12 +261,8 @@ nonisolated final class AISessionRecorder: NSObject, AVCaptureVideoDataOutputSam
     /// A chunk of mono 16-bit mic audio; `capturedAt` is when its last sample was captured.
     private func appendAudio(_ samples: [Int16], sampleRate: Double, capturedAt: CMTime,
                              from source: AudioSource) {
-        guard isRecording, !samples.isEmpty, sampleRate > 0 else { return }
-        if audioSource == nil {
-            audioSource = source
-            log.debug("Recording the user's voice from \(source.rawValue, privacy: .public)")
-        }
-        guard audioSource == source else { return }
+        guard isRecording, !samples.isEmpty, sampleRate > 0, !paused,
+              accepts(source, capturedAt: capturedAt) else { return }
 
         // Stamp audio by sample count from the first chunk, so it stays continuous.
         if audioStart == nil {
@@ -214,6 +272,9 @@ nonisolated final class AISessionRecorder: NSObject, AVCaptureVideoDataOutputSam
         guard let audioStart else { return }
         let pts = CMTimeAdd(audioStart, CMTime(value: audioSamplesWritten, timescale: CMTimeScale(sampleRate)))
         audioSamplesWritten += Int64(samples.count)
+
+        // This turn's own audio file (turn-based debate), for transcription. Muted audio stays out.
+        if segmentURL != nil && !silenced { appendToSegment(samples, sampleRate: sampleRate) }
 
         // The writer starts on the first audio chunk, since it sets the audio settings.
         if writer == nil { startWriter(sampleRate: sampleRate, at: pts) }
@@ -236,6 +297,25 @@ nonisolated final class AISessionRecorder: NSObject, AVCaptureVideoDataOutputSam
         }
     }
 
+    /// Only one source is written per recording: the one asked for, or for a realtime
+    /// session the mic, if the call's audio hasn't shown up 1.5 s in.
+    private func accepts(_ source: AudioSource, capturedAt: CMTime) -> Bool {
+        if let deliveringSource { return deliveringSource == source }
+        guard let wanted = audioSource else { return false }
+        if source == wanted {
+            deliveringSource = source
+            log.debug("Recording the voice from \(source.rawValue, privacy: .public)")
+            return true
+        }
+        if wanted == .webRTC, source == .microphone, let start = recordingStartedAt,
+           CMTimeGetSeconds(CMTimeSubtract(capturedAt, start)) > 1.5 {
+            deliveringSource = .microphone
+            log.error("No audio from the call after 1.5 s; recording the microphone directly")
+            return true
+        }
+        return false
+    }
+
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,
                        from connection: AVCaptureConnection) {
         guard isRecording else { return }
@@ -246,9 +326,50 @@ nonisolated final class AISessionRecorder: NSObject, AVCaptureVideoDataOutputSam
             appendAudio(samples, sampleRate: sampleRate, capturedAt: end, from: .microphone)
             return
         }
-        guard let writer, writer.status == .writing,
+        guard let writer, writer.status == .writing, !paused,
               !cameraOff, let videoInput, videoInput.isReadyForMoreMediaData else { return }
-        videoInput.append(sampleBuffer)
+        if pausedTotal == .zero {
+            videoInput.append(sampleBuffer)
+        } else if let shifted = Self.shifted(sampleBuffer, by: pausedTotal) {
+            // Paused time is cut from the audio, so cut it from the video too.
+            videoInput.append(shifted)
+        }
+    }
+
+    /// Writes this turn's audio to its own file, for transcription.
+    private func appendToSegment(_ samples: [Int16], sampleRate: Double) {
+        if segmentFile == nil, let segmentURL {
+            let settings: [String: Any] = [
+                AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: sampleRate,
+                AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16,
+                AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false,
+            ]
+            segmentFile = try? AVAudioFile(forWriting: segmentURL, settings: settings,
+                                           commonFormat: .pcmFormatInt16, interleaved: true)
+        }
+        guard let segmentFile,
+              let buffer = AVAudioPCMBuffer(pcmFormat: segmentFile.processingFormat,
+                                            frameCapacity: AVAudioFrameCount(samples.count)),
+              let channel = buffer.int16ChannelData?[0]
+        else { return }
+        samples.withUnsafeBufferPointer { channel.update(from: $0.baseAddress!, count: samples.count) }
+        buffer.frameLength = AVAudioFrameCount(samples.count)
+        try? segmentFile.write(from: buffer)
+    }
+
+    /// A copy of a video frame stamped `offset` earlier.
+    private static func shifted(_ buffer: CMSampleBuffer, by offset: CMTime) -> CMSampleBuffer? {
+        var timing = CMSampleTimingInfo()
+        guard CMSampleBufferGetSampleTimingInfo(buffer, at: 0, timingInfoOut: &timing) == noErr else { return nil }
+        timing.presentationTimeStamp = CMTimeSubtract(timing.presentationTimeStamp, offset)
+        if timing.decodeTimeStamp.isValid {
+            timing.decodeTimeStamp = CMTimeSubtract(timing.decodeTimeStamp, offset)
+        }
+        var copy: CMSampleBuffer?
+        CMSampleBufferCreateCopyWithNewTiming(allocator: kCFAllocatorDefault, sampleBuffer: buffer,
+                                              sampleTimingEntryCount: 1, sampleTimingArray: &timing,
+                                              sampleBufferOut: &copy)
+        return copy
     }
 
     private func startWriter(sampleRate: Double, at start: CMTime) {
@@ -289,7 +410,7 @@ nonisolated final class AISessionRecorder: NSObject, AVCaptureVideoDataOutputSam
             log.error("Writer didn't start: \(String(describing: writer.error), privacy: .public)")
             return
         }
-        log.debug("Recording audio at \(sampleRate) Hz")
+        log.debug("Recording audio at \(sampleRate) Hz from \(self.audioSource?.rawValue ?? "?", privacy: .public)")
         writer.startSession(atSourceTime: start)
         self.writer = writer
         self.audioInput = audioInput
