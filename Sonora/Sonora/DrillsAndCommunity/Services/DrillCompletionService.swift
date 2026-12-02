@@ -17,6 +17,8 @@ enum DrillCompletionService {
 
     /// - Parameters:
     ///   - sourceSession: the session the drill was made from; nil for a starter drill.
+    ///   - focusSkill: the skill a focus drill targets, with its score in the source
+    ///     session. nil = the source session's weakest skill.
     ///   - transcript: what the user said in their recorded response.
     ///   - results: a short summary of how the response scored.
     ///   - skillScore: the drilled skill's score on the response (0...100).
@@ -30,6 +32,7 @@ enum DrillCompletionService {
         prompt: String,
         coachNote: String,
         sourceSession: Session?,
+        focusSkill: Skill? = nil,
         duration: Double = 0,
         transcript: String = "",
         results: String = "",
@@ -40,7 +43,7 @@ enum DrillCompletionService {
         recordingIsVideo: Bool? = nil,
         date: Date = Date()
     ) async throws -> Outcome {
-        var skill = targetSkill(from: sourceSession)
+        var skill = focusSkill ?? targetSkill(from: sourceSession)
         if let skillScore { skill.score = skillScore }
 
         let drill = Drill(
@@ -56,7 +59,7 @@ enum DrillCompletionService {
             skill: skill,
             subSkill: kind.title,
             improvement: improvement,
-            difficulty: sourceSession == nil ? "starter" : "standard",
+            difficulty: focusSkill != nil ? "focus" : (sourceSession == nil ? "starter" : "standard"),
             sourceSession: sourceSession,
             topic: sourceSession?.topic,
             prompt: prompt,

@@ -16,15 +16,19 @@ struct DebateReviewView: View {
     /// Dismisses the whole flow.
     var onFinish: () -> Void = {}
     var sessionID: String? = nil
+    /// The debate session, saved with a drill started from "Things to work on".
+    var session: Session? = nil
 
     @State private var selected: Int
 
     init(report: DebateReport, currentUserID: String,
-         videoURLs: [String: URL] = [:], sessionID: String? = nil, onFinish: @escaping () -> Void = {}) {
+         videoURLs: [String: URL] = [:], sessionID: String? = nil, session: Session? = nil,
+         onFinish: @escaping () -> Void = {}) {
         self.report = report
         self.currentUserID = currentUserID
         self.videoURLs = videoURLs
         self.sessionID = sessionID
+        self.session = session
         self.onFinish = onFinish
         _selected = State(initialValue: report.sides.firstIndex { $0.userID == currentUserID } ?? 0)
     }
@@ -42,7 +46,10 @@ struct DebateReviewView: View {
                     report: side.report,
                     videoURL: videoURLs[side.userID],
                     sessionID: side.userID == currentUserID ? sessionID : nil,
-                    userID: side.userID == currentUserID ? currentUserID : nil
+                    userID: side.userID == currentUserID ? currentUserID : nil,
+                    // Drills only for your own side, not the opponent's.
+                    drillMode: side.userID == currentUserID ? .debate : nil,
+                    drillSession: side.userID == currentUserID ? session : nil
                 )
                 .id(side.userID)   // rebuild the summary when switching debaters
             }

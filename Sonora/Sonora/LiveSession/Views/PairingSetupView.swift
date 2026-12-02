@@ -211,11 +211,18 @@ struct PairingSetupView: View {
                     }
 
                 case .active(let session):
-                    LiveSessionView(session: session) {
-                        // Finished reviewing analysis: close the flow back to Home,
-                        // the same path a completed session already takes.
-                        router.path.removeAll()
-                        dismiss()
+                    if session.opponentType == .ai {
+                        AISessionView(session: session) {
+                            router.path.removeAll()
+                            dismiss()
+                        }
+                    } else {
+                        LiveSessionView(session: session) {
+                            // Finished reviewing analysis: close the flow back to Home,
+                            // the same path a completed session already takes.
+                            router.path.removeAll()
+                            dismiss()
+                        }
                     }
                 }
             }

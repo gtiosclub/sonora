@@ -114,6 +114,42 @@ enum SessionStructure {
         return [t(0, speaker: .a), t(1, speaker: .b)]
     }
 
+    // MARK: - Sessions against the AI
+
+    static let aiQuestionAndAnswerSeconds: TimeInterval = 3 * 60
+
+    /// Turns for a session against the AI. The user always holds seat `a` and the AI
+    /// plays the other part, so formats built for two people taking turns are cut down
+    /// to the user's side: you're the one interviewed, and the one giving the speech.
+    /// - Debate: the full debate schedule.
+    /// - Interview: one round, the AI interviews you.
+    /// - Speech: your speech, then a short Q&A where the AI asks about it.
+    static func aiTurns(for mode: Session.Mode) -> [SessionTurn] {
+        switch mode {
+        case .debate:
+            return debateTurns()
+        case .interview:
+            return [SessionTurn(
+                id: 0, title: "Interview", duration: interviewTurnSeconds, floor: .a,
+                floorLabel: "Interviewee", otherLabel: "Interviewer",
+                floorTip: "Answer out loud like it's the real thing. Use specific examples.",
+                otherTip: "Ask questions and follow up on vague answers.")]
+        case .speech:
+            return [
+                SessionTurn(
+                    id: 0, title: "Your Speech", duration: speechTurnSeconds, floor: .a,
+                    floorLabel: "Speaker", otherLabel: "Audience",
+                    floorTip: "Speak to Tuxley as if it were your audience. Tap \"I'm done\" when you finish.",
+                    otherTip: "Listen quietly."),
+                SessionTurn(
+                    id: 1, title: "Audience Q&A", duration: aiQuestionAndAnswerSeconds, floor: .a,
+                    floorLabel: "Speaker · Answering", otherLabel: "Audience · Asking",
+                    floorTip: "Answer each question clearly and briefly.",
+                    otherTip: "Ask about the speech."),
+            ]
+        }
+    }
+
     // MARK: - Sides
 
     /// Random assignment, written once to the session when it becomes active.

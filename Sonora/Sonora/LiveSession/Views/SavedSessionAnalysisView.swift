@@ -33,7 +33,9 @@ struct SavedSessionAnalysisView: View {
                     transcript: model.transcript,
                     report: model.report,
                     videoURL: model.videoURL,
-                    actions: AnyView(actionButtons(overall: feedback.overallScore))
+                    actions: AnyView(actionButtons(overall: feedback.overallScore)),
+                    drillMode: session.mode,
+                    drillSession: session
                 )
             } else {
                 statusScreen
