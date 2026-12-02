@@ -286,7 +286,7 @@ enum DrillWriterError: Error {
 /// invent a drill or return malformed JSON.
 struct OpenAIDrillContextWriter: DrillContextWriter {
     /// Change this one line to switch models. It must support Structured Outputs.
-    static let model = "gpt-4.1-mini"
+    nonisolated static let model = "gpt-4.1-mini"
 
     func writeDrill(for session: Session, excluding: Set<String>) async throws -> WrittenDrill {
         let apiKey = Secrets.openAIAPIKey

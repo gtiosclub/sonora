@@ -57,6 +57,8 @@ struct PracticeView: View {
     @State private var generatingID: String?
     @State private var destination: Destination?
     @State private var showDestination = false
+    /// Bumped when AI session titles arrive, so rows re-read `displayPrompt`.
+    @State private var titlesVersion = 0
 
     private var streak: Int { auth.currentUser?.streak ?? 0 }
 
@@ -75,13 +77,18 @@ struct PracticeView: View {
 
     private var exploreSkill: DrillSkill { selectedSkill ?? weakestSkill ?? .content }
 
-    /// The selected skill's list: the 2 most recent matching sessions, then its solo drills.
-    private var exploreItems: [Item] {
+    /// The 2 most recent sessions whose weakest skill is the selected one.
+    private var exploreSessions: [Item] {
         Array(sessions(for: exploreSkill).prefix(2)).map(Item.session)
-            + DrillCatalog.standaloneDrills(for: exploreSkill).map(Item.solo)
+    }
+
+    /// The selected skill's solo drills.
+    private var exploreSolo: [Item] {
+        DrillCatalog.standaloneDrills(for: exploreSkill).map(Item.solo)
     }
 
     var body: some View {
+        let _ = titlesVersion
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 header
@@ -105,7 +112,10 @@ struct PracticeView: View {
                         .font(.system(size: 18, weight: .bold))
                         .foregroundStyle(HomeColor.purple)
                     skillChips
-                    exploreList
+                    Text(exploreSkill.blurb)
+                        .font(.footnote)
+                        .foregroundStyle(HomeColor.inactive)
+                    exploreGroups
                 }
             }
             .padding(.horizontal, 20)
@@ -199,7 +209,7 @@ struct PracticeView: View {
 
     private func subtitle(of item: Item) -> String {
         switch item {
-        case .session(let session): "From your \(session.mode.title.lowercased()) · \(session.detailLine)"
+        case .session(let session): "\(session.mode.title) · \(session.detailLine)"
         case .solo(let starter): starter.mode.title
         }
     }
@@ -211,51 +221,88 @@ struct PracticeView: View {
         }
     }
 
+    private func icon(of item: Item) -> String {
+        switch item {
+        case .session(let session): session.mode.icon
+        case .solo(let starter): starter.drill.icon
+        }
+    }
+
     private func recommendedCard(_ item: Item) -> some View {
-        Button {
+        let isSession: Bool = { if case .session = item { return true }; return false }()
+        return Button {
             Task { await open(item) }
         } label: {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
+                Label(isSession ? "From your session" : "Practice drill",
+                      systemImage: isSession ? "sparkles" : "target")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(HomeColor.purple.opacity(0.75))
                 Text(title(of: item))
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(HomeColor.purple)
                     .multilineTextAlignment(.leading)
-                    .lineLimit(2)
-                DrillPill(text: modeTitle(of: item), color: .white)
+                    .lineLimit(3)
+                    .minimumScaleFactor(0.9)
                 Spacer(minLength: 0)
+                Text([modeTitle(of: item), item.skill?.rawValue].compactMap { $0 }.joined(separator: " · "))
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(HomeColor.purple.opacity(0.8))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                 if generatingID == item.id {
                     ProgressView().tint(HomeColor.purple)
                 }
             }
             .padding(14)
-            .frame(maxWidth: .infinity, minHeight: 110, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: 132, alignment: .topLeading)
             .glassCard(cornerRadius: 16, tint: HomeColor.lavender, interactive: true)
         }
         .buttonStyle(.plain)
         .disabled(generatingID != nil)
     }
 
-    /// The selected skill's drills as rows inside one card.
-    private var exploreList: some View {
-        VStack(spacing: 0) {
-            ForEach(Array(exploreItems.enumerated()), id: \.element.id) { index, item in
-                if index > 0 {
-                    Divider().padding(.leading, 14)
-                }
-                drillRow(item)
+    /// The selected skill's drills, in two labeled groups.
+    private var exploreGroups: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if !exploreSessions.isEmpty {
+                exploreGroup("From your sessions", exploreSessions)
             }
+            exploreGroup("Practice drills", exploreSolo)
         }
-        .glassCard(cornerRadius: 14)
+    }
+
+    private func exploreGroup(_ title: String, _ items: [Item]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title.uppercased())
+                .font(.system(size: 11, weight: .semibold))
+                .tracking(0.5)
+                .foregroundStyle(HomeColor.inactive)
+            VStack(spacing: 0) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    if index > 0 {
+                        Divider().padding(.leading, 58)
+                    }
+                    drillRow(item)
+                }
+            }
+            .glassCard(cornerRadius: 14)
+        }
     }
 
     private func drillRow(_ item: Item) -> some View {
         Button {
             Task { await open(item) }
         } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
+                Image(systemName: icon(of: item))
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(HomeColor.purple)
+                    .frame(width: 32, height: 32)
+                    .background(Color(hex: 0xEDEBF8), in: Circle())
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title(of: item))
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(HomeColor.text)
                         .lineLimit(1)
                     Text(subtitle(of: item))
@@ -343,6 +390,9 @@ struct PracticeView: View {
 
         let pastDrills = (try? await DrillCompletionService.completedDrills(userId: userId)) ?? []
         recommended = pickRecommended(focus: Array(ranked.prefix(2)), pastDrills: pastDrills)
+
+        // Title untitled sessions with AI (cached), then refresh the rows.
+        if await SessionTitles.generateMissing(for: sessions) { titlesVersion += 1 }
     }
 
     /// Two drills for the user's two weakest skills, picked at random so the list
