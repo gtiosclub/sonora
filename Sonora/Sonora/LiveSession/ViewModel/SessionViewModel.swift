@@ -31,9 +31,10 @@ func acceptSession(userId: String, sessionID: String) async throws {
 
         var update: [String: Any] = ["acceptedBy": accepted]
         if Set(accepted) == Set(participants) {
+            let mode = (data["mode"] as? String).flatMap(Session.Mode.init(rawValue:))
             update["status"] = "active"
             update["startTime"] = Timestamp(date: Date())
-            update["roles"] = SessionStructure.assignSides(participants: participants)
+            update["roles"] = SessionStructure.assignSides(participants: participants, mode: mode)
             update["turnIndex"] = 0
             update["turnStartedAt"] = FieldValue.serverTimestamp()
         }
@@ -41,7 +42,6 @@ func acceptSession(userId: String, sessionID: String) async throws {
         return nil
     }
 }
-
 
 func declineSession(userId: String, sessionID:String) async throws{
     let db = Firestore.firestore()
@@ -503,6 +503,7 @@ func requestRandomMatch(userId: String, mode: Session.Mode, topic: DebateTopic? 
 
     return nil
 }
+
     
 
 func inviteFriendToSession(
@@ -593,8 +594,12 @@ func completeSession(sessionID: String) async throws {
 }
 
 func calcUserSimilarity(userID1: String, userID2: String) async throws -> Double? {
+    if DemoConfig.isDemoPair(userID1, userID2) { return 1.0 }
+
     // access firestore
     let db = Firestore.firestore()
+    // access firestore
+//    let db = Firestore.firestore()
     
     // get the skill profile document for user 1
     let user1Ref = db.collection("SkillProfile").document(userID1)
