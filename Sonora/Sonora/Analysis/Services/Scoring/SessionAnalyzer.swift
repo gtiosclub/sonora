@@ -16,16 +16,28 @@ struct SessionAnalyzer {
         let overall: Int
     }
 
+    /// Coarse milestones reported via `onProgress`, so a loading bar can advance on
+    /// real signals. The speech + video pipelines run concurrently, so they're folded
+    /// into one `analyzing` stage rather than reported separately (their steps would
+    /// interleave and can't form a monotonic bar). `scoring` (the on-device Content
+    /// model) and `finishing` (the coaching summary) are the serial LLM tails.
+    enum Stage { case analyzing, scoring, finishing }
+
     /// Runs the speech pipeline (required) and video pipeline (best-effort), then
     /// scores the result, folds in the on-device Content score, and adds a coaching
     /// summary when available. Throws if transcription fails.
-    func analyze(videoURL: URL, speechType: SpeechType) async throws -> Result {
+    func analyze(
+        videoURL: URL,
+        speechType: SpeechType,
+        onProgress: @MainActor (Stage) -> Void = { _ in }
+    ) async throws -> Result {
+        onProgress(.analyzing)
         async let speechTask = SpeechPipeline().run(videoURL: videoURL)
         async let visualsTask = VideoPipeline().run(videoURL: videoURL)
 
         let transcript = try await speechTask.transcript
         let video = try? await visualsTask
-        return await scoreWithContent(transcript: transcript, video: video, speechType: speechType)
+        return await scoreWithContent(transcript: transcript, video: video, speechType: speechType, onProgress: onProgress)
     }
 
     /// Cache-aware variant: reuses the session's stored transcript when one exists,
@@ -36,21 +48,33 @@ struct SessionAnalyzer {
         videoURL: URL,
         speechType: SpeechType,
         sessionID: String,
-        transcriptStore: TranscriptStore = TranscriptStore()
+        transcriptStore: TranscriptStore = TranscriptStore(),
+        userID: String? = nil,
+        onProgress: @MainActor (Stage) -> Void = { _ in }
     ) async throws -> Result {
+        // TEMP timing: confirms which phase is slow if a long clip exceeds the budget.
+        let clock = Date()
+        func lap(_ label: String) { print("⏱️TIMING \(label): \(String(format: "%.1f", Date().timeIntervalSince(clock)))s elapsed") }
+
+        onProgress(.analyzing)
         async let visualsTask = VideoPipeline().run(videoURL: videoURL)
 
         let transcript: Transcript
-        if let cached = try? await transcriptStore.load(sessionID: sessionID) {
+        if let cached = try? await transcriptStore.load(sessionID: sessionID, userID: userID) {
             transcript = cached
+            lap("transcript (cache hit)")
         } else {
             transcript = try await SpeechPipeline().run(videoURL: videoURL).transcript
+            lap("transcript (live Deepgram)")
             // Best-effort cache; a write failure shouldn't fail the analysis.
-            try? await transcriptStore.save(transcript, sessionID: sessionID)
+            try? await transcriptStore.save(transcript, sessionID: sessionID, userID: userID)
         }
 
         let video = try? await visualsTask
-        return await scoreWithContent(transcript: transcript, video: video, speechType: speechType)
+        lap("video pipeline done (\(video?.frameCount ?? -1) frames)")
+        let result = await scoreWithContent(transcript: transcript, video: video, speechType: speechType, onProgress: onProgress)
+        lap("scoring + LLM done (total)")
+        return result
     }
 
     /// Deterministic scoring, the async on-device Content score folded in (recomputing
@@ -59,10 +83,12 @@ struct SessionAnalyzer {
     private func scoreWithContent(
         transcript: Transcript,
         video: VideoPipeline.Result?,
-        speechType: SpeechType
+        speechType: SpeechType,
+        onProgress: @MainActor (Stage) -> Void = { _ in }
     ) async -> Result {
         let base = score(transcript: transcript, video: video, speechType: speechType)
 
+        onProgress(.scoring)
         let scores: SessionScores
         let overall: Int
         if let content = await ContentScorer().score(transcript: transcript, speechType: speechType) {
@@ -85,6 +111,7 @@ struct SessionAnalyzer {
             metrics: base.report.metrics,
             findings: base.report.findings
         )
+        onProgress(.finishing)
         report.summary = await SummaryGenerator().generate(from: report, overall: overall) ?? ""
 
         return Result(transcript: base.transcript, report: report, overall: overall)

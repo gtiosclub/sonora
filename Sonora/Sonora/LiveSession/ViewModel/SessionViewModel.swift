@@ -471,6 +471,8 @@ func decodeSession(_ document: DocumentSnapshot) throws -> Session {
         roles: data["roles"] as?[String: String],
         turnIndex: data["turnIndex"] as? Int,
         turnStartedAt: (data["turnStartedAt"] as? Timestamp)?.dateValue(),
+        recordingStarts: (data["recordingStarts"] as? [String: Timestamp])?
+            .mapValues { $0.dateValue() },
     )
 }
 

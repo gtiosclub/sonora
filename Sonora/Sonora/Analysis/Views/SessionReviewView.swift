@@ -24,6 +24,21 @@ struct SessionReviewView: View {
     /// Optional clarifying banner on the feedback screen (e.g. AI debates, which get
     /// solo delivery feedback rather than a scored winner).
     var note: String? = nil
+    /// True for two-person interview/speech, where this user is scored on their own turn.
+    /// The caller has already trimmed `videoURL` to that turn; this flag tells the model to
+    /// key the report/transcript caches and the saved scores per-user so the two
+    /// participants don't overwrite each other.
+    var perUserScores: Bool = false
+    /// Whether a background analysis (RecordingFinisher) will appear for this user, so the
+    /// model should briefly wait for it before analyzing locally. Only the recording
+    /// device's user gets one; the partner in a per-user interview/speech does not, so it
+    /// skips the wait and analyzes its own trimmed clip right away.
+    var expectsBackgroundReport: Bool = true
+    /// Drives the loading bar. Shared with `LiveSessionAnalysisView` so the bar is one
+    /// continuous run across the upload/download prep and the analysis here. Callers
+    /// that start fresh (history/demo) get their own and the bar simply begins at the
+    /// analysis stage.
+    var progress = AnalysisProgress()
 
     // Held in @State so the analysis survives view re-creations: the heavy pipeline
     // runs once in a Task the model owns, instead of being tied to (and cancelled
@@ -36,11 +51,9 @@ struct SessionReviewView: View {
         // (ContentView), and a nested stack breaks the back button and pushes.
         // If you ever present it as a sheet instead, wrap it in a NavigationStack there.
         Group {
-            if model.feedback == nil, let message = model.failureMessage {
-                failureView(message)
-            } else {
+            if let feedback = model.feedback {
                 SessionFeedbackView(
-                    feedback: model.feedback ?? .loading(speechType: speechType),
+                    feedback: feedback,
                     transcript: model.transcript,
                     report: model.report,
                     videoURL: videoURL,
@@ -48,11 +61,17 @@ struct SessionReviewView: View {
                     sessionID: sessionID,
                     userID: userID
                 )
+            } else if let message = model.failureMessage {
+                failureView(message)
+            } else {
+                AnalysisLoadingView(progress: progress)
             }
         }
         .task {
             model.start(videoURL: videoURL, savedTranscript: savedTranscript,
-                        speechType: speechType, userID: userID, sessionID: sessionID)
+                        speechType: speechType, userID: userID, sessionID: sessionID,
+                        perUserScores: perUserScores,
+                        expectsBackgroundReport: expectsBackgroundReport, progress: progress)
         }
     }
 
@@ -104,6 +123,15 @@ final class SessionReviewModel {
         findings: []
     )
     private var started = false
+    /// True for two-person interview/speech: cache and save this user's analysis per-user
+    /// (the `videoURL` is already trimmed to their turn). Set on `start`.
+    private var perUserScores = false
+    /// Whether to briefly wait for a background analysis before analyzing locally (see
+    /// the view property of the same name). Set on `start`.
+    private var expectsBackgroundReport = true
+    /// The loading bar to drive, handed in by the view (and shared with the live prep
+    /// screen). Set on `start`; nil until then.
+    private var progress: AnalysisProgress?
     private let analyzer = SessionAnalyzer()
     private let historyStore = SessionScoreHistoryStore()
     private let sessionReportStore = SessionReportStore()
@@ -115,9 +143,13 @@ final class SessionReviewModel {
 
     /// Kicks off loading once. Safe to call repeatedly (e.g. from a re-run `.task`).
     func start(videoURL: URL?, savedTranscript: Transcript?, speechType: SpeechType,
-               userID: String?, sessionID: String?) {
+               userID: String?, sessionID: String?, perUserScores: Bool = false,
+               expectsBackgroundReport: Bool = true, progress: AnalysisProgress? = nil) {
         guard !started else { return }
         started = true
+        self.perUserScores = perUserScores
+        self.expectsBackgroundReport = expectsBackgroundReport
+        self.progress = progress
         failureMessage = nil
         // Unstructured Task owned by the model, so a cancelled view `.task` doesn't
         // abort the in-flight analysis.
@@ -134,7 +166,9 @@ final class SessionReviewModel {
         guard failureMessage != nil else { return }
         started = false
         start(videoURL: videoURL, savedTranscript: savedTranscript,
-              speechType: speechType, userID: userID, sessionID: sessionID)
+              speechType: speechType, userID: userID, sessionID: sessionID,
+              perUserScores: perUserScores, expectsBackgroundReport: expectsBackgroundReport,
+              progress: progress)
     }
 
     private func load(
@@ -144,6 +178,10 @@ final class SessionReviewModel {
         userID: String?,
         sessionID: String?
     ) async {
+        // For two-person interview/speech, cache/save keyed by user so the two
+        // participants' different (per-turn) analyses don't overwrite each other.
+        let cacheUserID = perUserScores ? userID : nil
+
         // Pull progress history first so the sparkline is populated on the first paint.
         if let userID {
             // Each past session is scored with its own type, not this session's.
@@ -153,7 +191,7 @@ final class SessionReviewModel {
 
         // If this session has already been analyzed, reuse the stored result instead
         // of re-running the pipelines — same scores every time, and no recompute.
-        if let sessionID, let stored = await loadStored(sessionID: sessionID) {
+        if let sessionID, let stored = await loadStored(sessionID: sessionID, userID: cacheUserID) {
             apply(stored, speechType: speechType)
             return
         }
@@ -177,7 +215,15 @@ final class SessionReviewModel {
             fail("We couldn't find your session recording to analyze.")
             return
         }
-        if let sessionID, let stored = await awaitStored(sessionID: sessionID, timeout: 90) {
+        // Committed to live analysis now. Advance the bar to the single coarse
+        // "analyzing" segment: while we poll for the background run below it can't
+        // subdivide (we can't see that run's steps), and the local fallback's real
+        // milestones pick up from here.
+        progress?.advance(to: .analyzing)
+        // Only the recording device's user gets a background analysis; others skip the
+        // poll and analyze their own trimmed clip right away.
+        if expectsBackgroundReport, let sessionID,
+           let stored = await awaitStored(sessionID: sessionID, timeout: 90, userID: cacheUserID) {
             apply(stored, speechType: speechType)
             return
         }
@@ -189,14 +235,30 @@ final class SessionReviewModel {
         // A hard timeout guards against a single unbounded await (on-device LLM, or an
         // offline Firestore read) that would otherwise never return — the cooperative
         // poll timeouts above can't catch that case.
+        // Generous budget: this guards against a true hang, but must be long enough that
+        // a legitimately slow first analysis (long clip, cold on-device model) FINISHES —
+        // a timed-out run caches nothing, so too tight a budget means every retry repeats
+        // the full work and can never succeed. Once it completes, the result is cached and
+        // re-opening is instant via loadStored.
         let analyzer = analyzer
+        let progress = progress
+        let onProgress: @MainActor (SessionAnalyzer.Stage) -> Void = { stage in
+            switch stage {
+            case .analyzing: progress?.advance(to: .analyzing)
+            case .scoring:    progress?.advance(to: .scoring)
+            case .finishing:  progress?.advance(to: .finishing)
+            }
+        }
         let result: SessionAnalyzer.Result?
         do {
-            result = try await withAnalysisTimeout(seconds: 120) {
+            result = try await withAnalysisTimeout(seconds: 240) {
                 if let sessionID {
-                    return try await analyzer.analyze(videoURL: videoURL, speechType: speechType, sessionID: sessionID)
+                    return try await analyzer.analyze(videoURL: videoURL, speechType: speechType,
+                                                      sessionID: sessionID, userID: cacheUserID,
+                                                      onProgress: onProgress)
                 } else {
-                    return try await analyzer.analyze(videoURL: videoURL, speechType: speechType)
+                    return try await analyzer.analyze(videoURL: videoURL, speechType: speechType,
+                                                      onProgress: onProgress)
                 }
             }
         } catch is AnalysisTimeoutError {
@@ -219,20 +281,20 @@ final class SessionReviewModel {
         if let sessionID, let userID {
             // Full report (findings, metrics, overall) so re-opening skips analysis.
             do {
-                try await sessionReportStore.save(result, sessionID: sessionID)
+                try await sessionReportStore.save(result, sessionID: sessionID, userID: cacheUserID)
             } catch {
                 print("Saving the full analysis report failed: \(error.localizedDescription)")
             }
-            await Self.persist(result.report, sessionID: sessionID, userID: userID)
+            await Self.persist(result.report, sessionID: sessionID, userID: userID, perUser: perUserScores)
         }
     }
 
     /// Saves a finished analysis onto the session and counts the session for the
     /// user (completed sessions, XP, badges; safe to repeat). Best-effort: failures
     /// are only logged.
-    static func persist(_ report: AnalysisReport, sessionID: String, userID: String) async {
+    static func persist(_ report: AnalysisReport, sessionID: String, userID: String, perUser: Bool = false) async {
         do {
-            try await AnalysisReportStore().save(report, sessionID: sessionID, userID: userID)
+            try await AnalysisReportStore().save(report, sessionID: sessionID, userID: userID, perUser: perUser)
         } catch {
             print("Saving analysis results failed: \(error.localizedDescription)")
         }
@@ -241,10 +303,10 @@ final class SessionReviewModel {
     /// Polls for the background analysis's stored report (RecordingFinisher), so a
     /// freshly finished session reuses it instead of re-analyzing. Returns nil if none
     /// appears within `timeout`, so the caller can fall back to analyzing locally.
-    private func awaitStored(sessionID: String, timeout: TimeInterval) async -> SessionAnalyzer.Result? {
+    private func awaitStored(sessionID: String, timeout: TimeInterval, userID: String?) async -> SessionAnalyzer.Result? {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
-            if let stored = await loadStored(sessionID: sessionID) { return stored }
+            if let stored = await loadStored(sessionID: sessionID, userID: userID) { return stored }
             try? await Task.sleep(nanoseconds: 1_500_000_000)   // 1.5s between polls
         }
         return nil
@@ -252,9 +314,9 @@ final class SessionReviewModel {
 
     /// Rebuilds a previously saved result from the stored report plus the cached
     /// transcript, so a re-opened session shows instantly with identical scores.
-    private func loadStored(sessionID: String) async -> SessionAnalyzer.Result? {
-        guard let stored = try? await sessionReportStore.load(sessionID: sessionID) else { return nil }
-        let transcript = (try? await transcriptStore.load(sessionID: sessionID)) ?? Transcript(words: [])
+    private func loadStored(sessionID: String, userID: String?) async -> SessionAnalyzer.Result? {
+        guard let stored = try? await sessionReportStore.load(sessionID: sessionID, userID: userID) else { return nil }
+        let transcript = (try? await transcriptStore.load(sessionID: sessionID, userID: userID)) ?? Transcript(words: [])
         return SessionAnalyzer.Result(transcript: transcript, report: stored.report, overall: stored.overall)
     }
 
@@ -267,6 +329,7 @@ final class SessionReviewModel {
     }
 
     private func apply(_ result: SessionAnalyzer.Result, speechType: SpeechType) {
+        progress?.advance(to: .done)
         transcript = result.transcript
         report = result.report
         feedback = .make(result, speechType: speechType, trend: trend(currentOverall: result.overall))
@@ -329,24 +392,83 @@ private func withAnalysisTimeout<T: Sendable>(
     }
 }
 
-/// Thrown by `withAnalysisTimeout` when the operation outlives its deadline.
-private struct AnalysisTimeoutError: Error {}
+// MARK: - Loading bar
 
-/// Runs `operation`, but gives up after `seconds` so a single hung await — an on-device
-/// LLM call or an offline Firestore read that never completes — can't pin the review
-/// screen on the loading state forever. The losing child task is cancelled; if the
-/// stuck work isn't cancellation-aware it keeps running orphaned, but the UI is freed.
-private func withAnalysisTimeout<T: Sendable>(
-    seconds: Double,
-    operation: @escaping @Sendable () async throws -> T
-) async throws -> T {
-    try await withThrowingTaskGroup(of: T.self) { group in
-        group.addTask { try await operation() }
-        group.addTask {
-            try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-            throw AnalysisTimeoutError()
+/// The stages the loading bar moves through across the whole post-session experience:
+/// the upload/download prep (owned by `LiveSessionAnalysisView`) and the analysis
+/// (owned by `SessionReviewModel`). Ordered — the bar only ever moves forward.
+enum AnalysisPhase: Int, CaseIterable {
+    case preparing      // waiting for the recording to finish uploading
+    case downloading    // pulling the clip down to this device
+    case analyzing      // transcription + video + (background run we can't subdivide)
+    case scoring        // on-device Content model
+    case finishing      // coaching summary
+    case done
+
+    /// How full the bar is at this stage. Deliberately not evenly spaced: `analyzing`
+    /// is the long one, so it claims the widest band and the LLM tails sit near the end.
+    var fraction: Double {
+        switch self {
+        case .preparing:   return 0.08
+        case .downloading: return 0.22
+        case .analyzing:   return 0.45
+        case .scoring:     return 0.80
+        case .finishing:   return 0.92
+        case .done:        return 1.0
         }
-        defer { group.cancelAll() }
-        return try await group.next()!
+    }
+
+    var label: String {
+        switch self {
+        case .preparing:   return "Preparing your recording…"
+        case .downloading: return "Downloading your recording…"
+        case .analyzing:   return "Analyzing your delivery…"
+        case .scoring:     return "Scoring your content…"
+        case .finishing:   return "Finishing up…"
+        case .done:        return "Done"
+        }
+    }
+}
+
+/// Observable progress for one analysis run, shared between the live prep screen and
+/// the review screen so the bar is a single continuous run. Forward-only: interleaved
+/// or stale signals can never rewind it.
+@MainActor
+@Observable
+final class AnalysisProgress {
+    private(set) var phase: AnalysisPhase = .preparing
+
+    var fraction: Double { phase.fraction }
+    var label: String { phase.label }
+
+    func advance(to newPhase: AnalysisPhase) {
+        guard newPhase.rawValue > phase.rawValue else { return }
+        phase = newPhase
+    }
+}
+
+/// Full-screen loading state with a determinate bar and the current phase label.
+/// Replaces the bare spinner; driven by a shared `AnalysisProgress`.
+struct AnalysisLoadingView: View {
+    let progress: AnalysisProgress
+    var subtitle: String = "This can take a moment."
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Text(progress.label)
+                .font(.headline)
+                .foregroundStyle(FeedbackColor.plum)
+                .contentTransition(.opacity)
+            ProgressView(value: progress.fraction)
+                .tint(FeedbackColor.plum)
+                .animation(.easeInOut(duration: 0.5), value: progress.fraction)
+            Text(subtitle)
+                .font(.subheadline)
+                .foregroundStyle(FeedbackColor.plumSecondary)
+                .multilineTextAlignment(.center)
+        }
+        .padding(.horizontal, 40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(FeedbackColor.background.ignoresSafeArea())
     }
 }
