@@ -47,12 +47,14 @@ extension SessionFeedback {
         let skills = [
             categoryBar("Speaking clarity", scores.clarity),
             categoryBar("Confidence", scores.confidence),
-            categoryBar("Engaging", scores.engagement),
+            categoryBar("Engagement", scores.engagement),
             scores.content.map { categoryBar("Content", $0) }
                 ?? pendingBar("Content", label: ContentScorer.unavailabilityMessage ?? "Not scored yet")
         ]
 
-        let duration = max(result.transcript.words.last?.end ?? 0, 1)
+        // Prefer the analyzed clip's real length; fall back to the last transcribed word
+        // only when it's missing (e.g. a rebuilt/offline Result with no media duration).
+        let duration = max(result.duration, result.transcript.words.last?.end ?? 0, 1)
         let findings = result.report.findings
 
         var moment: ReviewMoment?
@@ -82,7 +84,8 @@ extension SessionFeedback {
             moment: moment,
             momentCount: findings.count,
             recentScores: trend?.recentScores ?? [],
-            progressChange: trend?.progressChange ?? 0
+            progressChange: trend?.progressChange ?? 0,
+            summary: result.report.summary
         )
     }
 
@@ -92,7 +95,7 @@ extension SessionFeedback {
     /// kind present, so a pace or eye-contact issue beats a single "um".
     static func featuredFinding(in findings: [Finding]) -> Finding? {
         let priority: [Finding.Kind] = [
-            .rushed, .lookAway, .pause, .hedge, .repetition, .mumble, .volume, .filler, .lowEyeContact, .other
+            .rushed, .lookAway, .pause, .posture, .hedge, .repetition, .mumble, .volume, .filler, .lowEyeContact, .other
         ]
         for kind in priority {
             if let match = findings.filter({ $0.resolvedKind == kind }).min(by: { $0.start < $1.start }) {
