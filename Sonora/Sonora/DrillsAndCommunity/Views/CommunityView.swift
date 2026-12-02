@@ -244,10 +244,10 @@ struct CommunityView: View {
                     .foregroundStyle(HomeColor.inactive)
             }
         }
-        .foregroundStyle(isMe ? .white : HomeColor.text)
+        .foregroundStyle(isMe ? HomeColor.text : HomeColor.text)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(isMe ? HomeColor.olive : .clear, in: RoundedRectangle(cornerRadius: 14))
+        .background(isMe ? Color(hex: 0xEDEBF8) : .clear, in: RoundedRectangle(cornerRadius: 14))
         .contentShape(Rectangle())
     }
 
